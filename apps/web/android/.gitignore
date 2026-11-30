@@ -104,3 +104,6 @@ app/src/main/res/xml/config.xml
 keystore.properties
 *.jks
 *.keystore
+
+# Signed builds from Android Studio (Build > Generate Signed App Bundle or APK)
+app/release/

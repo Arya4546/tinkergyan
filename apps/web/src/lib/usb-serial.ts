@@ -11,6 +11,9 @@
  *                                   (open / close / readable / writable /
  *                                   setSignals / getInfo), so the flasher, the
  *                                   Serial Monitor and esptool-js work as-is.
+ *   • The Android app             → no Web Serial or WebUSB in its WebView; the
+ *                                   app's native USB bridge (native-usb.ts)
+ *                                   stands in for WebUSB, same drivers.
  *
  * Chips covered over WebUSB:
  *   • CDC-ACM  — Arduino Uno R3 (ATmega16U2), Leonardo, Mega 2560, Nano Every,
@@ -26,6 +29,7 @@
  */
 import { SerialPort as CdcSerialPort } from 'web-serial-polyfill';
 import { Capacitor } from '@capacitor/core';
+import { getNativeUsb } from './native-usb';
 
 // ── Minimal WebUSB typings (lib.dom ships none) ────────────────────────────
 interface UsbEndpoint {
@@ -104,7 +108,8 @@ const CLASS_VENDOR = 0xff;
 
 function getUsb(): UsbApi | null {
   const usb = (navigator as unknown as { usb?: UsbApi }).usb;
-  return usb ?? null;
+  // The Android app's WebView has no WebUSB; the app supplies its own.
+  return usb ?? getNativeUsb();
 }
 function getNativeSerial(): (EventTarget & { requestPort(): Promise<HardwarePort> }) | null {
   const s = (
@@ -126,8 +131,8 @@ export function isUsingUsbFallback(): boolean {
 /** Student-friendly explanation of why hardware is not available here. */
 export function hardwareUnsupportedMessage(boardLabel: string): string {
   if (Capacitor.isNativePlatform()) {
-    // The app's WebView has neither Web Serial nor WebUSB.
-    return `The app can't connect to a ${boardLabel} yet. To upload, open code.stemmantra.com in Chrome (on a computer or an Android phone) and sign in. You can still build, simulate and save your project here!`;
+    // An app build without the USB bridge (e.g. iOS).
+    return `This app can't connect to a ${boardLabel}. To upload, open code.stemmantra.com in Chrome (on a computer or an Android phone) and sign in. You can still build, simulate and save your project here!`;
   }
   const ua = navigator.userAgent;
   if (/iPhone|iPad|iPod/i.test(ua)) {

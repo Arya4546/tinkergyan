@@ -8,6 +8,8 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        // USB boards: the WebView has no Web Serial/WebUSB (see UsbBridgePlugin).
+        registerPlugin(UsbBridgePlugin.class);
         super.onCreate(savedInstanceState);
         // The app's pages are served from https://localhost but the API is
         // https://code.stemmantra.com, so the sign-in (refresh token) cookie is a

@@ -44,6 +44,19 @@ const setCookie = (res: Response, token: string) => {
   });
 };
 
+/**
+ * The Android app can't rely on the refresh-token cookie: its pages are served
+ * from https://localhost, so to the WebView the API's cookie is a third-party
+ * cookie, which Android may drop. Students were signed out every time the
+ * 15-minute access token ran out (e.g. after a phone call) and on every app
+ * restart. The app sends this header, gets the refresh token in the JSON body,
+ * keeps it in app storage and sends it back to /auth/refresh — the same thing
+ * the LMS app does. Browsers keep using the httpOnly cookie only.
+ */
+const APP_HEADER = 'x-tinkergyan-app';
+const isApp = (req: Request) => req.get(APP_HEADER) === '1';
+const appToken = (req: Request, token: string) => (isApp(req) ? { refreshToken: token } : {});
+
 export const register = catchAsync(async (req: Request, res: Response) => {
   const result = await AuthService.register(req.body as RegisterDto);
   setCookie(res, result.refreshToken);
@@ -53,6 +66,7 @@ export const register = catchAsync(async (req: Request, res: Response) => {
     data: {
       user: result.user,
       accessToken: result.accessToken,
+      ...appToken(req, result.refreshToken),
     },
   });
 });
@@ -66,6 +80,7 @@ export const login = catchAsync(async (req: Request, res: Response) => {
     data: {
       user: result.user,
       accessToken: result.accessToken,
+      ...appToken(req, result.refreshToken),
     },
   });
 });
@@ -79,7 +94,12 @@ export const logout = catchAsync(async (req: Request, res: Response) => {
 });
 
 export const refresh = catchAsync(async (req: Request, res: Response) => {
-  const token = String(req.cookies.refreshToken || '');
+  // The app sends its stored token in the body; browsers send the cookie.
+  const bodyToken = (req.body as { refreshToken?: unknown } | undefined)?.refreshToken;
+  const token =
+    isApp(req) && typeof bodyToken === 'string' && bodyToken
+      ? bodyToken
+      : String(req.cookies.refreshToken || '');
   const result = await AuthService.refresh(token);
 
   setCookie(res, result.refreshToken);
@@ -89,6 +109,7 @@ export const refresh = catchAsync(async (req: Request, res: Response) => {
     data: {
       user: result.user,
       accessToken: result.accessToken,
+      ...appToken(req, result.refreshToken),
     },
   });
 });

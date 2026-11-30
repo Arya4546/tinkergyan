@@ -47,4 +47,7 @@
     <!-- Not required: the app still installs on devices without them. -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <!-- Uploading to boards over USB OTG (UsbBridgePlugin). Optional, so phones
+         without USB host support can still install the app. -->
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
 </manifest>
