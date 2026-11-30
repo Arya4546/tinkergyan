@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Behind the status bar and the gesture/navigation bar: the app header's navy. -->
+    <color name="tg_bar">#0F172A</color>
+</resources>

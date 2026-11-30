@@ -25,6 +25,7 @@
  * control requests.
  */
 import { SerialPort as CdcSerialPort } from 'web-serial-polyfill';
+import { Capacitor } from '@capacitor/core';
 
 // ── Minimal WebUSB typings (lib.dom ships none) ────────────────────────────
 interface UsbEndpoint {
@@ -124,6 +125,10 @@ export function isUsingUsbFallback(): boolean {
 
 /** Student-friendly explanation of why hardware is not available here. */
 export function hardwareUnsupportedMessage(boardLabel: string): string {
+  if (Capacitor.isNativePlatform()) {
+    // The app's WebView has neither Web Serial nor WebUSB.
+    return `The app can't connect to a ${boardLabel} yet. To upload, open code.stemmantra.com in Chrome (on a computer or an Android phone) and sign in. You can still build, simulate and save your project here!`;
+  }
   const ua = navigator.userAgent;
   if (/iPhone|iPad|iPod/i.test(ua)) {
     return `iPhones and iPads cannot talk to a ${boardLabel}. Use Chrome on a computer or an Android phone/tablet.`;

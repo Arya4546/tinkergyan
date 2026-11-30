@@ -482,3 +482,11 @@ html.dark .blocklyTooltipDiv {
     letter-spacing: 0 !important;
   }
 }
+
+/* ── Android app (Capacitor; see lib/native-app.ts) ─────────────────────── */
+html.is-native-app body {
+  /* No grey flash on every tap. */
+  -webkit-tap-highlight-color: transparent;
+  /* No pull-to-refresh bounce: it fights block dragging and code scrolling. */
+  overscroll-behavior: none;
+}

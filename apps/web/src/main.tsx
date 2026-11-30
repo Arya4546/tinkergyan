@@ -12,6 +12,7 @@ import { useAuthStore, useIsAuthenticated } from '@/stores/auth.store';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
 import { Loader } from '@/components/ui/Loader';
 import { EditorToast } from '@/components/ui/EditorToast';
+import { initNativeApp } from '@/lib/native-app';
 
 import '@fontsource/inter/400.css';
 import '@fontsource/inter/500.css';
@@ -210,6 +211,8 @@ const router = createBrowserRouter([
     ],
   },
 ]);
+
+initNativeApp();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

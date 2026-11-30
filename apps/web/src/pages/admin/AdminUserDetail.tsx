@@ -84,7 +84,7 @@ export default function AdminUserDetail() {
         />
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-3 mt-4">
+      <div className="grid gap-4 grid-cols-1 lg:grid-cols-3 mt-4">
         <Card title="Account">
           <dl className="px-5 py-2">
             <Fact label="User ID" value={<span className="font-mono text-xs">{u.id}</span>} />

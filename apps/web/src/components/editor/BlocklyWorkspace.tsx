@@ -206,6 +206,9 @@ export const BlocklyWorkspace = forwardRef<BlocklyWorkspaceHandle, BlocklyWorksp
     } | null>(null);
     const [promptValue, setPromptValue] = React.useState('');
     const [isEmpty, setIsEmpty] = React.useState(false);
+    // The empty-canvas hint starts right of the category list, whose width
+    // depends on the screen and the toolbox (140px was too little on tablets).
+    const [toolboxWidth, setToolboxWidth] = React.useState(140);
 
     // Intercept Blockly prompts to show a beautiful, premium custom React modal
     useEffect(() => {
@@ -572,6 +575,8 @@ export const BlocklyWorkspace = forwardRef<BlocklyWorkspaceHandle, BlocklyWorksp
       const ro = new ResizeObserver(() => {
         if (workspaceRef.current) {
           Blockly.svgResize(workspaceRef.current);
+          const w = workspaceRef.current.getToolbox()?.getWidth();
+          if (w) setToolboxWidth(Math.round(w));
         }
       });
       ro.observe(el);
@@ -579,20 +584,28 @@ export const BlocklyWorkspace = forwardRef<BlocklyWorkspaceHandle, BlocklyWorksp
     }, []);
 
     return (
-      <div className={`relative w-full h-full ${className}`}>
+      // isolate: Blockly's toolbox (z-index 50) stays layered inside the
+      // workspace, so the editor's header menus open on top of it.
+      <div className={`relative isolate w-full h-full ${className}`}>
         <div ref={blocklyDiv} className="absolute inset-0" />
 
         {/* Friendly empty-canvas hint — clicks pass through to the workspace */}
         {isEmpty && (
-          <div className="absolute inset-y-0 right-0 left-[140px] z-10 flex items-center justify-center pointer-events-none select-none">
-            <div className="flex flex-col items-center gap-2 px-6 text-center translate-y-[50px]">
+          // Clear of the category list (left) and the zoom/trash buttons (right).
+          <div
+            style={{ left: toolboxWidth }}
+            className="absolute inset-y-0 right-20 z-10 flex items-center justify-center pointer-events-none select-none"
+          >
+            <div className="flex flex-col items-center gap-2 px-2 sm:px-6 text-center translate-y-[50px]">
               <img
                 src="/sprites/a.svg"
                 alt="Robot Mascot"
-                className="w-24 h-28 mb-2 opacity-90 animate-bounce object-contain"
+                className="w-20 h-24 sm:w-24 sm:h-28 mb-2 opacity-90 animate-bounce object-contain"
                 style={{ animationDuration: '2.5s' }}
               />
-              <p className="font-sans font-bold text-lg text-ed-mid">Let&apos;s build something!</p>
+              <p className="font-sans font-bold text-base sm:text-lg text-ed-mid">
+                Let&apos;s build something!
+              </p>
               <p className="font-sans text-sm text-ed-mid max-w-xs">
                 Pick a category on the left, then drag blocks onto this canvas to start coding.
               </p>

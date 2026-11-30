@@ -57,6 +57,7 @@ import { useAuthStore } from '../stores/auth.store';
 import { useMediaQuery } from '../lib/use-media-query';
 import { applyEditorTokens } from '../lib/editor-tokens';
 import { Tooltip } from '../components/ui/Tooltip';
+import { saveFile } from '../lib/save-file';
 
 type MobileTab = 'program' | 'python' | 'output';
 
@@ -523,14 +524,7 @@ export default function PythonEditor() {
   // ── Download .py ──────────────────────────────────────────────────────────
   const download = () => {
     const blob = new Blob([currentCode()], { type: 'text/x-python;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${safeFileName(projectTitle)}.py`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    saveFile(blob, `${safeFileName(projectTitle)}.py`).catch(() => {});
   };
 
   const undo = () => (mode === 'block' ? blocklyRef.current?.undo() : codeRef.current?.undo());
@@ -828,8 +822,10 @@ export default function PythonEditor() {
       {/* ── Phone/tablet: secondary toolbar + tabs ─────────────────── */}
       {!isWide && (
         <div className="shrink-0 flex items-center gap-1 px-2 py-1.5 border-b border-ed-line bg-ed-panel">
+          {/* min-w-0: on the narrowest phones the tabs give way (and scroll)
+              rather than pushing the More menu off the screen. */}
           <div
-            className="flex items-center p-0.5 rounded-xl bg-ed-raised border border-ed-line"
+            className="min-w-0 overflow-x-auto flex items-center p-0.5 rounded-xl bg-ed-raised border border-ed-line"
             role="tablist"
           >
             {(
@@ -849,11 +845,11 @@ export default function PythonEditor() {
                 role="tab"
                 aria-selected={mobileTab === id}
                 onClick={() => setMobileTab(id)}
-                className={`relative h-8 px-3 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors ${
+                className={`relative shrink-0 h-8 px-2.5 min-[400px]:px-3 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors ${
                   mobileTab === id ? 'bg-ed-accent text-white' : 'text-ed-mid hover:text-ed-hi'
                 }`}
               >
-                <Icon size={13} /> {label}
+                <Icon size={13} className="hidden min-[400px]:block" /> {label}
                 {id === 'output' &&
                   mobileTab !== 'output' &&
                   (run.status === 'waiting' || run.status === 'error') && (
@@ -864,7 +860,7 @@ export default function PythonEditor() {
               </button>
             ))}
           </div>
-          <div className="ml-auto flex items-center gap-0.5">
+          <div className="ml-auto shrink-0 flex items-center gap-0.5">
             {[
               { label: 'Undo', onClick: undo, icon: <Undo size={16} /> },
               { label: 'Redo', onClick: redo, icon: <Redo size={16} /> },

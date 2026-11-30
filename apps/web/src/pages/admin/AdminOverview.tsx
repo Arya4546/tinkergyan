@@ -64,7 +64,7 @@ export default function AdminOverview() {
         />
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-3 mt-4">
+      <div className="grid gap-4 grid-cols-1 lg:grid-cols-3 mt-4">
         <Card title="New students, last 14 days" className="lg:col-span-2">
           <div className="p-5">
             <div className="flex items-end gap-1.5 h-36" role="img" aria-label="Sign-ups per day">
@@ -116,7 +116,7 @@ export default function AdminOverview() {
         </Card>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2 mt-4">
+      <div className="grid gap-4 grid-cols-1 lg:grid-cols-2 mt-4">
         <Card
           title="Newest accounts"
           action={

@@ -124,6 +124,7 @@ import { Tooltip } from '../components/ui/Tooltip';
 import { BOARDS, getBoardLabel } from '../lib/boards';
 import { isPythonTarget } from '../lib/python/targets';
 import { Loader } from '../components/ui/Loader';
+import { isNativeApp, saveFile } from '../lib/save-file';
 
 // ─── Template Picker Modal ────────────────────────────────────────────────────
 function TemplatePicker({
@@ -242,7 +243,16 @@ function ConversionErrorModal({
 // Replaces the native <select> whose popup list can't be styled.
 function BoardSelect({ value, onChange }: { value: string; onChange: (fqbn: string) => void }) {
   const [open, setOpen] = useState(false);
+  // Which edge of the button the 224px list lines up with. On a phone the
+  // button sits left of centre, where a right-aligned list ran off the screen.
+  const [alignLeft, setAlignLeft] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+
+  const toggle = () => {
+    const r = rootRef.current?.getBoundingClientRect();
+    if (!open && r) setAlignLeft(r.right - 224 < 8);
+    setOpen(!open);
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -260,11 +270,16 @@ function BoardSelect({ value, onChange }: { value: string; onChange: (fqbn: stri
     <div ref={rootRef} className="relative">
       <Tooltip content="Select Target Microcontroller Board" position="bottom">
         <button
-          onClick={() => setOpen(!open)}
+          onClick={toggle}
+          aria-label="Choose your board"
+          aria-haspopup="menu"
+          aria-expanded={open}
           className="h-9 pl-3 pr-2.5 rounded-full font-sans text-sm font-bold flex items-center gap-1.5 bg-white/20 text-white hover:bg-white/30 transition-colors focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none shadow-sm"
         >
           <Cpu size={16} className="text-white shrink-0" />
-          <span className="max-w-[130px] truncate hidden sm:inline">{getBoardLabel(value)}</span>
+          {/* Name from lg up; below that the chip icon alone keeps phone and
+              tablet toolbars from wrapping (the open list ticks the board). */}
+          <span className="max-w-[130px] truncate hidden lg:inline">{getBoardLabel(value)}</span>
           <ChevronDown
             size={14}
             className={`shrink-0 text-white/80 transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
@@ -273,7 +288,9 @@ function BoardSelect({ value, onChange }: { value: string; onChange: (fqbn: stri
       </Tooltip>
 
       {open && (
-        <div className="absolute right-0 top-full mt-2 w-56 bg-white dark:bg-dark-surface border border-slate-200 dark:border-dark-border rounded-xl shadow-xl p-1.5 z-50 animate-pop">
+        <div
+          className={`absolute ${alignLeft ? 'left-0' : 'right-0'} top-full mt-2 w-56 max-w-[calc(100vw-16px)] bg-white dark:bg-dark-surface border border-slate-200 dark:border-dark-border rounded-xl shadow-xl p-1.5 z-50 animate-pop`}
+        >
           <p className="px-3 pt-1.5 pb-2 font-sans text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
             Choose your board
           </p>
@@ -1247,17 +1264,22 @@ export default function Editor() {
 
     const sanitized = projectTitle.replace(/[^a-zA-Z0-9_-]/g, '_');
     const blob = new Blob([code], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${sanitized}.ino`;
-    a.click();
-    URL.revokeObjectURL(url);
-    addToast({
-      type: 'success',
-      title: 'Downloaded!',
-      message: `${sanitized}.ino saved to your downloads.`,
-    });
+    saveFile(blob, `${sanitized}.ino`)
+      .then(() => {
+        if (isNativeApp()) return; // the share sheet already showed where it went
+        addToast({
+          type: 'success',
+          title: 'Downloaded!',
+          message: `${sanitized}.ino saved to your downloads.`,
+        });
+      })
+      .catch((err: unknown) =>
+        addToast({
+          type: 'error',
+          title: 'Could not save the file',
+          message: err instanceof Error ? err.message : String(err),
+        }),
+      );
   }, [mode, generatedCode, manualCode, projectTitle, addToast]);
 
   // ── Keyboard shortcuts ─────────────────────────────────────────────────
@@ -1348,6 +1370,7 @@ export default function Editor() {
           <Tooltip content="Dashboard" position="bottom">
             <button
               onClick={handleNavigateHome}
+              aria-label="Dashboard"
               className="w-10 h-10 shrink-0 flex items-center justify-center rounded-xl bg-white/20 text-white hover:bg-white/30 hover:scale-105 active:scale-95 transition-all focus-visible:ring-4 focus-visible:ring-white/50 focus-visible:outline-none shadow-sm backdrop-blur-sm"
             >
               <Home size={20} strokeWidth={2.5} />
@@ -1495,6 +1518,7 @@ export default function Editor() {
               <Tooltip content="Undo (Ctrl+Z)" position="bottom">
                 <button
                   onClick={() => blocklyRef.current?.undo()}
+                  aria-label="Undo"
                   className="w-9 h-9 flex items-center justify-center rounded-full text-white bg-white/10 hover:bg-white/20 shadow-sm transition-colors focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none"
                 >
                   <Undo size={15} />
@@ -1502,6 +1526,7 @@ export default function Editor() {
               </Tooltip>
               <Tooltip content="Redo (Ctrl+Y)" position="bottom">
                 <button
+                  aria-label="Redo"
                   onClick={() => blocklyRef.current?.redo()}
                   className="w-9 h-9 flex items-center justify-center rounded-full text-white bg-white/10 hover:bg-white/20 shadow-sm transition-colors focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none"
                 >
@@ -1516,6 +1541,9 @@ export default function Editor() {
             <Tooltip content="More Options" position="bottom">
               <button
                 onClick={() => setShowMoreMenu(!showMoreMenu)}
+                aria-label="More options"
+                aria-haspopup="menu"
+                aria-expanded={showMoreMenu}
                 className="w-9 h-9 flex items-center justify-center rounded-full text-white hover:bg-white/20 transition-colors focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none"
               >
                 <MoreVertical size={18} />
@@ -1662,6 +1690,8 @@ export default function Editor() {
               position="bottom"
             >
               <button
+                aria-label="Show code panel"
+                aria-pressed={showCodePanel && !showSimulator}
                 onClick={() => {
                   setShowCodePanel(!showCodePanel);
                   if (showSimulator && showCodePanel) setShowSimulator(false);

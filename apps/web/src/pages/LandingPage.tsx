@@ -31,8 +31,9 @@ export default function LandingPage() {
         <header className="h-16 max-w-7xl mx-auto flex items-center justify-between gap-2 px-3 sm:px-6 bg-white/80 dark:bg-[#0B1121]/70 backdrop-blur-xl border border-white/40 dark:border-white/10 rounded-full shadow-[0_8px_30px_rgba(0,0,0,0.06)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.4)] transition-all">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <CartoonRocket className="w-8 h-8 sm:w-10 sm:h-10 shrink-0" />
-            <span className="font-heading font-black text-base min-[400px]:text-lg sm:text-2xl truncate tracking-tight text-playful-primary dark:text-playful-highlight pt-1 drop-shadow-sm">
-              Code - Tinkergyan
+            {/* Narrow phones: the rocket alone (a cut-off "Cod…" looked broken). */}
+            <span className="hidden min-[440px]:block font-heading font-black text-lg sm:text-2xl truncate tracking-tight text-playful-primary dark:text-playful-highlight pt-1 drop-shadow-sm">
+              <span className="hidden sm:inline">Code - </span>Tinkergyan
             </span>
           </div>
           <div className="flex items-center gap-1 sm:gap-4 shrink-0">

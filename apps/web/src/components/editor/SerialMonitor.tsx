@@ -14,6 +14,7 @@ import { aiEngine } from '../../lib/ai-engine';
 import { emotionEngine } from '../../lib/emotion-engine';
 import { handEngine } from '../../lib/hand-engine';
 import { speechEngine } from '../../lib/speech-engine';
+import { saveFile } from '../../lib/save-file';
 
 /**
  * Vision, Emotion and Hand Tracking all share the one physical camera
@@ -442,12 +443,7 @@ export function SerialMonitor({
 
   const handleExport = () => {
     const blob = new Blob([lines.join('\n')], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `serial_log_${Date.now()}.txt`;
-    a.click();
-    URL.revokeObjectURL(url);
+    saveFile(blob, `serial_log_${Date.now()}.txt`).catch(() => {});
   };
 
   const handleBaudChange = async (newBaud: number) => {

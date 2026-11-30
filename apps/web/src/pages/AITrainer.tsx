@@ -45,6 +45,7 @@ import { TabularTrainerTab } from '../components/editor/TabularTrainerTab';
 import { CartoonRocket } from '../components/illustrations/CartoonRocket';
 import { RobotMascot } from '../components/illustrations/RobotMascot';
 import confetti from 'canvas-confetti';
+import { saveFile } from '../lib/save-file';
 
 /**
  * Draws the current frame of a video/image into a square JPEG thumbnail.
@@ -824,12 +825,7 @@ export default function AITrainer() {
       zip.file('dataset.json', dataset ?? '{}');
       zip.file('meta.json', meta);
       const blob = await zip.generateAsync({ type: 'blob' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'tinkergyan-ai-project.zip';
-      a.click();
-      URL.revokeObjectURL(url);
+      await saveFile(blob, 'tinkergyan-ai-project.zip');
     } catch (err) {
       setError(`Export failed: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
@@ -885,12 +881,7 @@ export default function AITrainer() {
         return;
       }
       const blob = new Blob([dataset], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'tinkergyan-model-dataset.json';
-      a.click();
-      URL.revokeObjectURL(url);
+      await saveFile(blob, 'tinkergyan-model-dataset.json');
       setShowExportCode(true);
     } catch (err) {
       setError(`Model export failed: ${err instanceof Error ? err.message : String(err)}`);

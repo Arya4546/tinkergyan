@@ -99,7 +99,7 @@ export default function AdminProjectDetail() {
         <VisibilityPill isPublic={p.isPublic} />
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid gap-4 grid-cols-1 lg:grid-cols-3">
         <Card title="Details">
           <dl className="px-5 py-2">
             <Fact

@@ -6,7 +6,9 @@ export const EditorToast = () => {
   const toasts = useUIStore((s: any) => s.toasts);
 
   return (
-    <div className="fixed top-20 right-4 z-[100] flex flex-col gap-3 pointer-events-none p-4">
+    // Phones: toasts span the screen (a 280px toast at right-4 hung off a 320px
+    // screen). From sm up: a stack in the top-right corner.
+    <div className="fixed top-20 inset-x-0 sm:left-auto sm:right-4 z-[100] flex flex-col sm:items-end gap-3 pointer-events-none p-3 sm:p-4">
       <AnimatePresence>
         {toasts.map((t: any) => {
           let Icon = Info;
@@ -34,10 +36,10 @@ export const EditorToast = () => {
               initial={{ opacity: 0, x: 50, scale: 0.95 }}
               animate={{ opacity: 1, x: 0, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95, transition: { duration: 0.2 } }}
-              className={`flex items-start gap-3 p-4 min-w-[280px] max-w-sm rounded-2xl shadow-xl border bg-white dark:bg-dark-surface ${border} pointer-events-auto`}
+              className={`flex items-start gap-3 p-4 w-full sm:w-auto sm:min-w-[280px] max-w-sm mx-auto sm:mx-0 rounded-2xl shadow-xl border bg-white dark:bg-dark-surface ${border} pointer-events-auto`}
             >
               <Icon className={`w-5 h-5 shrink-0 ${color}`} />
-              <div className="flex-1 flex flex-col gap-1 mt-0.5">
+              <div className="flex-1 min-w-0 flex flex-col gap-1 mt-0.5 break-words">
                 <span className="font-sans font-bold text-sm text-slate-800 dark:text-white">
                   {t.title}
                 </span>

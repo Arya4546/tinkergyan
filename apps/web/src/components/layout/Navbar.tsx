@@ -49,6 +49,8 @@ export function Navbar() {
         <button
           type="button"
           onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+          aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
+          aria-expanded={mobileMenuOpen}
           className="sm:hidden w-9 h-9 flex items-center justify-center rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
         >
           <Menu size={20} strokeWidth={2} />
@@ -78,6 +80,8 @@ export function Navbar() {
         <div className="relative flex" ref={dropdownRef}>
           <button
             type="button"
+            aria-label="Account menu"
+            aria-expanded={dropdownOpen}
             className="flex items-center gap-2 h-9 pl-2 pr-3 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#1A1D24] hover:bg-slate-50 dark:hover:bg-[#252A34] transition-colors group shadow-2xs"
             onClick={() => setDropdownOpen(!dropdownOpen)}
           >
