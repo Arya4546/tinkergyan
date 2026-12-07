@@ -9,6 +9,7 @@ import { useEditorStore } from '../../src/stores/editor.store';
 
 export { Blockly, cppToBlocks };
 export { getToolbox } from '../../src/components/editor/toolbox';
+export { getBoardDefinition } from '../../src/lib/boards';
 
 function withWorkspace(fill, read) {
   const ws = new Blockly.Workspace();

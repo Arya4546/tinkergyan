@@ -47,6 +47,24 @@ export interface ArduinoSimAPI {
   serialPrint: (text: unknown) => Promise<void>;
   serialPrintln: (text: unknown) => Promise<void>;
 
+  lcdInit: (cols: number, rows: number) => Promise<void>;
+  lcdSetCursor: (col: number, row: number) => Promise<void>;
+  lcdPrint: (text: unknown) => Promise<void>;
+  lcdClear: () => Promise<void>;
+  lcdBacklight: (on: boolean) => Promise<void>;
+
+  oledInit: (width: number, height: number) => Promise<void>;
+  oledPrintAt: (text: unknown, x: number, y: number, size: number) => Promise<void>;
+  oledRect: (x: number, y: number, w: number, h: number, fill: boolean) => Promise<void>;
+  oledCircle: (x: number, y: number, r: number, fill: boolean) => Promise<void>;
+  oledClear: () => Promise<void>;
+  oledInvert: (inverted: boolean) => Promise<void>;
+
+  camInit: (frameSize: string, quality: number) => Promise<void>;
+  camCaptureBytes: () => Promise<number>;
+  camFlash: (on: boolean) => Promise<void>;
+  camDeinit: () => Promise<void>;
+
   // ── AI Vision ────────────────────────────────────────────────────────────
   aiStartVision: () => Promise<void>;
   aiStopVision: () => Promise<void>;
@@ -341,6 +359,115 @@ export class ArduinoSimEngine {
       serialPrintln: async (text) => {
         await this.tick();
         writeSerial(`${formatForSerial(text)}\n`);
+      },
+
+      lcdInit: async (cols, rows) => {
+        await this.tick();
+        store().initLcd(cols, rows);
+      },
+
+      lcdSetCursor: async (col, row) => {
+        await this.tick();
+        store().setLcdCursor(Number(col) || 0, Number(row) || 0);
+      },
+
+      lcdPrint: async (text) => {
+        await this.tick();
+        store().printLcd(formatForSerial(text));
+      },
+
+      lcdClear: async () => {
+        await this.tick();
+        store().clearLcd();
+      },
+
+      lcdBacklight: async (on) => {
+        await this.tick();
+        store().setLcdBacklight(Boolean(on));
+      },
+
+      oledInit: async (width, height) => {
+        await this.tick();
+        store().initOled(Number(width) || 128, Number(height) || 64);
+      },
+
+      oledPrintAt: async (text, x, y, size) => {
+        await this.tick();
+        store().oledPrintAt(
+          formatForSerial(text),
+          Math.trunc(Number(x) || 0),
+          Math.trunc(Number(y) || 0),
+          Math.max(1, Math.trunc(Number(size) || 1)),
+        );
+      },
+
+      oledRect: async (x, y, w, h, fill) => {
+        await this.tick();
+        store().oledRect(
+          Math.trunc(Number(x) || 0),
+          Math.trunc(Number(y) || 0),
+          Math.trunc(Number(w) || 0),
+          Math.trunc(Number(h) || 0),
+          Boolean(fill),
+        );
+      },
+
+      oledCircle: async (x, y, r, fill) => {
+        await this.tick();
+        store().oledCircle(
+          Math.trunc(Number(x) || 0),
+          Math.trunc(Number(y) || 0),
+          Math.max(0, Math.trunc(Number(r) || 0)),
+          Boolean(fill),
+        );
+      },
+
+      oledClear: async () => {
+        await this.tick();
+        store().oledClear();
+      },
+
+      oledInvert: async (inverted) => {
+        await this.tick();
+        store().oledInvert(Boolean(inverted));
+      },
+
+      camInit: async (frameSize, quality) => {
+        await this.tick();
+        store().initCam(
+          frameSize || '320x240',
+          Math.max(4, Math.min(63, Math.trunc(Number(quality) || 12))),
+        );
+      },
+
+      camCaptureBytes: async () => {
+        await this.tick();
+        const cur = store().cam;
+        const size = cur?.frameSize ?? '320x240';
+        const q = cur?.quality ?? 12;
+        const base =
+          size === '1280x720'
+            ? 18400
+            : size === '800x600'
+              ? 11200
+              : size === '640x480'
+                ? 5800
+                : 1420;
+        const bytes = Math.max(400, Math.round(base * (14 / Math.max(4, q))));
+        store().captureCam(bytes);
+        return bytes;
+      },
+
+      camFlash: async (on) => {
+        await this.tick();
+        store().setCamFlash(Boolean(on));
+        store().setPinMode('4', 'OUTPUT');
+        store().writePin('4', on ? 1 : 0);
+      },
+
+      camDeinit: async () => {
+        await this.tick();
+        store().deinitCam();
       },
 
       // ── AI Vision ──────────────────────────────────────────────────────

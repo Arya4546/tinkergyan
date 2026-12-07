@@ -76,7 +76,9 @@ export interface UsbDevice {
   ): Promise<{ status: string }>;
 }
 interface UsbApi {
-  requestDevice(options: { filters: Array<{ vendorId?: number }> }): Promise<UsbDevice>;
+  requestDevice(options: {
+    filters: Array<{ vendorId?: number; classCode?: number }>;
+  }): Promise<UsbDevice>;
   addEventListener(type: 'disconnect', cb: (e: { device: UsbDevice }) => void): void;
   removeEventListener(type: 'disconnect', cb: (e: { device: UsbDevice }) => void): void;
 }
@@ -459,7 +461,10 @@ export async function requestHardwarePort(): Promise<HardwarePort> {
   const usb = getUsb();
   if (!usb) throw new Error('This browser cannot connect to hardware.');
   const device = await usb.requestDevice({
-    filters: Object.values(VID).map((vendorId) => ({ vendorId })),
+    filters: [
+      ...Object.values(VID).map((vendorId) => ({ vendorId })),
+      { classCode: CLASS_CDC_COMM },
+    ],
   });
   const port = createUsbPort(device);
   deviceByPort.set(port, device);

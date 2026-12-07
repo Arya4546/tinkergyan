@@ -8,6 +8,9 @@ import { useEditorStore } from '../../src/stores/editor.store';
 import { useAIStore } from '../../src/stores/ai.store';
 
 export { Blockly, pythonToBlocks, ConvertError };
+export { FIRMWARE } from '../../src/lib/python/board/firmware';
+export { BOARD_ONLY_BLOCKS } from '../../src/components/editor/python-board-blocks';
+export { PYTHON_BOARDS } from '../../src/lib/python/targets';
 
 function withWorkspace(fill, read) {
   const ws = new Blockly.Workspace();

@@ -306,6 +306,89 @@ export function getToolbox(engineMode: 'hardware' | 'software' | 'python', board
     },
     {
       kind: 'category',
+      name: '📺 LCD Display',
+      categorystyle: 'lcd_category',
+      contents: [
+        { kind: 'block', type: 'arduino_lcd_init' },
+        {
+          kind: 'block',
+          type: 'arduino_lcd_print_at',
+          inputs: {
+            TEXT: { shadow: { type: 'text', fields: { TEXT: 'Hello!' } } },
+            COL: { shadow: { type: 'math_number', fields: { NUM: 0 } } },
+            ROW: { shadow: { type: 'math_number', fields: { NUM: 0 } } },
+          },
+        },
+        {
+          kind: 'block',
+          type: 'arduino_lcd_set_cursor',
+          inputs: {
+            COL: { shadow: { type: 'math_number', fields: { NUM: 0 } } },
+            ROW: { shadow: { type: 'math_number', fields: { NUM: 0 } } },
+          },
+        },
+        {
+          kind: 'block',
+          type: 'arduino_lcd_print',
+          inputs: {
+            TEXT: { shadow: { type: 'text', fields: { TEXT: 'Hello!' } } },
+          },
+        },
+        { kind: 'block', type: 'arduino_lcd_clear' },
+        { kind: 'block', type: 'arduino_lcd_backlight' },
+      ],
+    },
+    {
+      kind: 'category',
+      name: '🖥 OLED Display',
+      categorystyle: 'oled_category',
+      contents: [
+        { kind: 'block', type: 'arduino_oled_init' },
+        {
+          kind: 'block',
+          type: 'arduino_oled_print_at',
+          inputs: {
+            TEXT: { shadow: { type: 'text', fields: { TEXT: 'Hello!' } } },
+            X: { shadow: { type: 'math_number', fields: { NUM: 0 } } },
+            Y: { shadow: { type: 'math_number', fields: { NUM: 0 } } },
+          },
+        },
+        {
+          kind: 'block',
+          type: 'arduino_oled_draw_rect',
+          inputs: {
+            X: { shadow: { type: 'math_number', fields: { NUM: 10 } } },
+            Y: { shadow: { type: 'math_number', fields: { NUM: 16 } } },
+            W: { shadow: { type: 'math_number', fields: { NUM: 40 } } },
+            H: { shadow: { type: 'math_number', fields: { NUM: 20 } } },
+          },
+        },
+        {
+          kind: 'block',
+          type: 'arduino_oled_draw_circle',
+          inputs: {
+            X: { shadow: { type: 'math_number', fields: { NUM: 64 } } },
+            Y: { shadow: { type: 'math_number', fields: { NUM: 32 } } },
+            R: { shadow: { type: 'math_number', fields: { NUM: 15 } } },
+          },
+        },
+        { kind: 'block', type: 'arduino_oled_clear' },
+        { kind: 'block', type: 'arduino_oled_invert' },
+      ],
+    },
+    {
+      kind: 'category',
+      name: '📷 ESP32-CAM',
+      categorystyle: 'cam_category',
+      contents: [
+        { kind: 'block', type: 'arduino_cam_init' },
+        { kind: 'block', type: 'arduino_cam_capture' },
+        { kind: 'block', type: 'arduino_cam_flash' },
+        { kind: 'block', type: 'arduino_cam_deinit' },
+      ],
+    },
+    {
+      kind: 'category',
       name: '⏱ Timing',
       categorystyle: 'control_category',
       contents: [
@@ -766,6 +849,74 @@ function getPythonCategories(
             contents: [
               { kind: 'block', type: 'py_distance' },
               { kind: 'block', type: 'py_dht' },
+            ],
+          },
+          {
+            kind: 'category',
+            name: '📺 LCD Display',
+            categorystyle: 'python_lcd_category',
+            contents: [
+              { kind: 'block', type: 'py_lcd_setup' },
+              {
+                kind: 'block',
+                type: 'py_lcd_print',
+                inputs: {
+                  TEXT: text('Hello!'),
+                  COL: num(0),
+                  ROW: num(0),
+                },
+              },
+              { kind: 'block', type: 'py_lcd_clear' },
+              { kind: 'block', type: 'py_lcd_backlight' },
+            ],
+          },
+          {
+            kind: 'category',
+            name: '🖥 OLED Display',
+            categorystyle: 'python_oled_category',
+            contents: [
+              { kind: 'block', type: 'py_oled_setup' },
+              {
+                kind: 'block',
+                type: 'py_oled_print',
+                inputs: {
+                  TEXT: text('Hello!'),
+                  X: num(0),
+                  Y: num(0),
+                },
+              },
+              {
+                kind: 'block',
+                type: 'py_oled_rect',
+                inputs: {
+                  X: num(10),
+                  Y: num(16),
+                  W: num(40),
+                  H: num(20),
+                },
+              },
+              {
+                kind: 'block',
+                type: 'py_oled_circle',
+                inputs: {
+                  X: num(64),
+                  Y: num(32),
+                  R: num(15),
+                },
+              },
+              { kind: 'block', type: 'py_oled_clear' },
+              { kind: 'block', type: 'py_oled_invert' },
+            ],
+          },
+          {
+            kind: 'category',
+            name: '📷 ESP32-CAM',
+            categorystyle: 'python_cam_category',
+            contents: [
+              { kind: 'block', type: 'py_cam_init' },
+              { kind: 'block', type: 'py_cam_capture' },
+              { kind: 'block', type: 'py_cam_flash' },
+              { kind: 'block', type: 'py_cam_deinit' },
             ],
           },
         ]

@@ -14,6 +14,7 @@ export const {
   Blockly,
   cppToBlocks,
   getToolbox,
+  getBoardDefinition,
   setBoard,
   jsonToCpp,
   xmlToCpp,

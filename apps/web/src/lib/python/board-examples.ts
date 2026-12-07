@@ -56,6 +56,16 @@ const PINS: Record<PythonBoardTarget, Omit<Pins, 'led'>> = {
     echo: '1',
     dht: '11',
   },
+  'python-esp32cam': {
+    extLed: '12',
+    button: '13',
+    knob: '14',
+    servo: '15',
+    buzzer: '2',
+    trig: '12',
+    echo: '13',
+    dht: '16',
+  },
 };
 
 export function boardPins(target: PythonBoardTarget): Pins {

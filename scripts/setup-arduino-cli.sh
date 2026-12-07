@@ -74,6 +74,10 @@ arduino-cli lib install "ESP32Servo" || true
 arduino-cli lib install "Adafruit NeoPixel" || true
 arduino-cli lib install "DHT sensor library" || true
 arduino-cli lib install "LiquidCrystal" || true
+arduino-cli lib install "LiquidCrystal_I2C" || true
+arduino-cli lib install "Adafruit BusIO" || true
+arduino-cli lib install "Adafruit GFX Library" || true
+arduino-cli lib install "Adafruit SSD1306" || true
 
 echo ""
 echo "══════════════════════════════════════════════════════════"

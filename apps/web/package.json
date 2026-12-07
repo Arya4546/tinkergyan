@@ -11,7 +11,7 @@
     "preview": "vite preview",
     "format": "prettier --check \"src/**/*.{ts,tsx}\" --ignore-path ../../.prettierignore",
     "lint": "eslint \"src/**/*.{ts,tsx}\" --max-warnings=0 --no-error-on-unmatched-pattern",
-    "test": "node --experimental-strip-types --test tests/python/engine.test.mjs tests/python/blocks.test.mjs tests/hardware/servo.test.mjs"
+    "test": "node --experimental-strip-types --test tests/python/engine.test.mjs tests/python/blocks.test.mjs tests/hardware/servo.test.mjs tests/hardware/lcd.test.mjs tests/hardware/oled.test.mjs tests/hardware/esp32cam.test.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.2",

@@ -11,6 +11,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { run, END } from './harness.mjs';
 import {
+  FIRMWARE,
+  BOARD_ONLY_BLOCKS,
+  PYTHON_BOARDS,
   pythonToBlocks,
   jsonToPython,
   xmlToPython,
@@ -23,6 +26,12 @@ import {
   toolboxEntryToPython,
 } from './blocks.mjs';
 import { PYTHON_EXAMPLES } from '../../src/lib/python/examples.ts';
+import {
+  LCD_MODULE,
+  OLED_MODULE,
+  usesLcd,
+  usesOled,
+} from '../../src/lib/python/board/display-modules.ts';
 
 setAiLabels(['cat', 'dog']);
 
@@ -411,6 +420,35 @@ function boardPrograms() {
     tone: [{ type: 'py_tone', fields: { PIN: '4' }, inputs: { FREQ: n(440), SECONDS: n(0.5) } }],
     distance: [show({ type: 'py_distance', fields: { TRIG: '4', ECHO: '5' } })],
     dht: [show({ type: 'py_dht', fields: { WHAT: 'humidity', KIND: '22', PIN: '4' } })],
+    'lcd setup and print': [
+      { type: 'py_lcd_setup', fields: { SDA: '21', SCL: '22', ADDR: '0x3F', SIZE: '20x4' } },
+      { type: 'py_lcd_print', inputs: { TEXT: t('Hi'), COL: n(1), ROW: n(0) } },
+      { type: 'py_lcd_clear' },
+      { type: 'py_lcd_backlight', fields: { STATE: 'OFF' } },
+    ],
+    'oled setup and draw': [
+      { type: 'py_oled_setup', fields: { SDA: '21', SCL: '22', ADDR: '0x3D', SIZE: '128x32' } },
+      { type: 'py_oled_print', inputs: { TEXT: t('OLED'), X: n(4), Y: n(8) } },
+      {
+        type: 'py_oled_rect',
+        fields: { MODE: 'FILL' },
+        inputs: { X: n(10), Y: n(12), W: n(20), H: n(10) },
+      },
+      {
+        type: 'py_oled_circle',
+        fields: { MODE: 'OUTLINE' },
+        inputs: { X: n(64), Y: n(16), R: n(8) },
+      },
+      { type: 'py_oled_clear' },
+      { type: 'py_oled_invert', fields: { STATE: 'ON' } },
+    ],
+    'esp32-cam capture and flash': [
+      { type: 'py_cam_init', fields: { SIZE: 'VGA', QUALITY: 10 } },
+      { type: 'py_cam_flash', fields: { STATE: 'ON' } },
+      show({ type: 'py_cam_capture' }),
+      { type: 'py_cam_flash', fields: { STATE: 'OFF' } },
+      { type: 'py_cam_deinit' },
+    ],
     'everything at once': [
       { type: 'py_led_builtin', fields: { VALUE: '1' } },
       { type: 'py_servo', fields: { PIN: '4' }, inputs: { ANGLE: n(90) } },
@@ -460,6 +498,44 @@ test('board blocks → Python → blocks gives the same Python', async (t) => {
   } finally {
     setBoard('python');
   }
+});
+
+test('MicroPython LCD and OLED board modules execute cleanly', async () => {
+  assert.equal(usesLcd('from lcd_i2c import LcdI2c\n'), true);
+  assert.equal(usesLcd('print(1)\n'), false);
+  assert.equal(usesOled('from ssd1306 import SSD1306_I2C\n'), true);
+  assert.equal(usesOled('print(1)\n'), false);
+
+  const driverTest = `
+${LCD_MODULE}
+${OLED_MODULE}
+class FakeI2C:
+    def __init__(self):
+        self.writes = 0
+        self.vwrites = 0
+    def writeto(self, addr, buf):
+        self.writes += 1
+    def writevto(self, addr, vec):
+        self.vwrites += 1
+
+i2c = FakeI2C()
+lcd = LcdI2c(i2c, addr=0x27, cols=16, rows=2)
+lcd.move_to(2, 1)
+lcd.putstr("OK")
+lcd.backlight(False)
+lcd.clear()
+
+oled = SSD1306_I2C(128, 64, i2c, addr=0x3C)
+oled.text("Hi", 0, 0, 1)
+oled.rect(2, 2, 10, 10, 1)
+oled.ellipse(64, 32, 10, 10, 1, True)
+oled.invert(True)
+oled.show()
+print("ok", i2c.writes > 0, i2c.vwrites > 0)
+`;
+  const r = await run(driverTest, [], { compat: true, rewrite: false });
+  assert.equal(r.ok, true, r.error?.traceback);
+  assert.match(r.out, /^ok True True/m);
 });
 
 test('the examples that have blocks convert back to the same blocks', async (t) => {
@@ -952,4 +1028,138 @@ test('board and AI examples convert, and convert again the same', async (t) => {
   } finally {
     setBoard('python');
   }
+});
+
+test('MicroPython LCD and OLED board modules execute cleanly', async () => {
+  assert.equal(usesLcd('from lcd_i2c import LcdI2c\n'), true);
+  assert.equal(usesLcd('print(1)\n'), false);
+  assert.equal(usesOled('from ssd1306 import SSD1306_I2C\n'), true);
+  assert.equal(usesOled('print(1)\n'), false);
+
+  const driverTest = `
+${LCD_MODULE}
+${OLED_MODULE}
+class FakeI2C:
+    def __init__(self):
+        self.writes = 0
+        self.vwrites = 0
+    def writeto(self, addr, buf):
+        self.writes += 1
+    def writevto(self, addr, vec):
+        self.vwrites += 1
+
+i2c = FakeI2C()
+lcd = LcdI2c(i2c, addr=0x27, cols=16, rows=2)
+lcd.move_to(2, 1)
+lcd.putstr("OK")
+lcd.backlight(False)
+lcd.clear()
+
+oled = SSD1306_I2C(128, 64, i2c, addr=0x3C)
+oled.text("Hi", 0, 0, 1)
+oled.rect(2, 2, 10, 10, 1)
+oled.ellipse(64, 32, 10, 10, 1, True)
+oled.invert(True)
+oled.show()
+print("ok", i2c.writes > 0, i2c.vwrites > 0)
+`;
+  const r = await run(driverTest, [], { compat: true, rewrite: false });
+  assert.equal(r.ok, true, r.error?.traceback);
+  assert.match(r.out, /^ok True True/m);
+});
+
+test('ESP32-CAM MicroPython firmware binary and camera helpers match contract', async () => {
+  const crypto = await import('node:crypto');
+
+  assert.ok(
+    PYTHON_BOARDS.some((b) => b.target === 'python-esp32cam' && b.fqbn === 'esp32:esp32:esp32cam'),
+  );
+  for (const id of ['py_cam_init', 'py_cam_capture', 'py_cam_flash', 'py_cam_deinit']) {
+    assert.ok(BOARD_ONLY_BLOCKS.includes(id), `missing ${id} from BOARD_ONLY_BLOCKS`);
+  }
+
+  const fw = FIRMWARE['python-esp32cam'];
+  const binPath = new URL('../../public' + fw.url, import.meta.url);
+  const data = fs.readFileSync(binPath);
+  assert.equal(data.length, fw.size);
+  const sha = crypto.createHash('sha256').update(data).digest('hex');
+  assert.equal(sha, fw.sha256);
+
+  // Verify the generated MicroPython helpers run cleanly against mocked camera + Pin
+  const py = jsonToPython({
+    blocks: {
+      languageVersion: 0,
+      blocks: [
+        {
+          type: 'py_cam_init',
+          x: 0,
+          y: 0,
+          fields: { SIZE: 'HD', QUALITY: 8 },
+          next: {
+            block: {
+              type: 'py_cam_flash',
+              fields: { STATE: 'ON' },
+              next: {
+                block: {
+                  type: 'text_print',
+                  inputs: { TEXT: { block: { type: 'py_cam_capture' } } },
+                  next: {
+                    block: {
+                      type: 'py_cam_flash',
+                      fields: { STATE: 'OFF' },
+                      next: { block: { type: 'py_cam_deinit' } },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      ],
+    },
+  });
+  const harness = `
+import sys
+events = []
+class FakeCamera:
+    JPEG = 1
+    PSRAM = 2
+    FRAME_QVGA = 5
+    FRAME_VGA = 8
+    FRAME_SVGA = 9
+    FRAME_HD = 11
+    def init(self, idx, format=0, fb_location=0):
+        events.append(('init', idx, format, fb_location))
+    def deinit(self):
+        events.append(('deinit',))
+    def framesize(self, s):
+        events.append(('framesize', s))
+    def quality(self, q):
+        events.append(('quality', q))
+    def capture(self):
+        return b'\\xff\\xd8\\xff\\xd9' * 50
+
+sys.modules['camera'] = FakeCamera()
+
+class FakePin:
+    OUT = 1
+    def __init__(self, p, mode): self.p = p
+    def value(self, v): events.append(('pin', self.p, v))
+
+class FakeMachine:
+    Pin = FakePin
+
+sys.modules['machine'] = FakeMachine()
+
+${py}
+print('events', events)
+`;
+  const r = await run(harness, [], { compat: true, rewrite: false });
+  assert.equal(r.ok, true, r.error?.traceback);
+  assert.match(r.out, /^200$/m);
+  assert.match(r.out, /\('framesize', 11\)/);
+  assert.match(r.out, /\('quality', 8\)/);
+  assert.match(r.out, /\('pin', 4, 1\)/);
+  assert.match(r.out, /\('pin', 4, 0\)/);
+  assert.match(r.out, /\('deinit',\)/);
 });

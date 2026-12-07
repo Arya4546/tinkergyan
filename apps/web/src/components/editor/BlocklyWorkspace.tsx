@@ -54,6 +54,9 @@ const KID_CATEGORY_STYLES = {
   program_category: { colour: '#1565C0' },
   digital_category: { colour: '#2E7D32' },
   analog_category: { colour: '#E65100' },
+  lcd_category: { colour: '#00838F' },
+  oled_category: { colour: '#0277BD' },
+  cam_category: { colour: '#4527A0' },
   control_category: { colour: '#6A1B9A' },
   serial_category: { colour: '#B71C1C' },
   logic_category: { colour: '#5C81A6' },
@@ -79,6 +82,9 @@ const KID_CATEGORY_STYLES = {
   python_pins_category: { colour: '#2E7D32' },
   python_analog_category: { colour: '#E65100' },
   python_sensor_category: { colour: '#00838F' },
+  python_lcd_category: { colour: '#00838F' },
+  python_oled_category: { colour: '#0277BD' },
+  python_cam_category: { colour: '#4527A0' },
   python_ai_category: { colour: '#FF6F61' },
 };
 

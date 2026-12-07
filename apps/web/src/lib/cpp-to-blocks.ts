@@ -398,6 +398,10 @@ class Parser {
   private servoPins = new Map<string, string | null>();
   /** Servo helper functions the blocks generate, by name → which block they are. */
   private servoHelpers = new Map<string, 'write' | 'sweep' | 'spin'>();
+  /** LCD objects declared in the sketch (`LiquidCrystal_I2C` / `LiquidCrystal`) → config. */
+  private lcdConfigs = new Map<string, { addr: string; size: string }>();
+  /** OLED objects declared in the sketch (`Adafruit_SSD1306`) → config. */
+  private oledConfigs = new Map<string, { size: string }>();
 
   constructor(tokens: Token[], comments: CommentInfo[] = []) {
     this.tokens = tokens;
@@ -467,6 +471,8 @@ class Parser {
     let loopCode = '';
     const functions: string[] = [];
     this.scanServos();
+    this.scanLcds();
+    this.scanOleds();
 
     while (!this.check('EOF')) {
       const t = this.peek();
@@ -481,8 +487,10 @@ class Parser {
       }
 
       try {
-        if (this.isServoHelperDefinition()) {
+        if (this.isServoHelperDefinition() || this.isCamHelperDefinition()) {
           this.skipFunction();
+        } else if (this.isLcdDeclaration()) {
+          this.skipLcdDeclaration();
         } else if (this.isFunctionDeclaration()) {
           const fnXml = this.parseFunction();
           if (fnXml.name === 'setup') {
@@ -510,7 +518,12 @@ class Parser {
     const setupCode = this.statementsToXml([...globalInitBlocks, ...setupBlocks]);
 
     const filteredVars = Array.from(this.variables).filter(
-      (v) => !ARDUINO_CONSTANTS.has(v) && !this.servoPins.has(v) && !BOARD_PIN_NAMES.test(v),
+      (v) =>
+        !ARDUINO_CONSTANTS.has(v) &&
+        !this.servoPins.has(v) &&
+        !this.lcdConfigs.has(v) &&
+        !this.oledConfigs.has(v) &&
+        !BOARD_PIN_NAMES.test(v),
     );
 
     return {
@@ -673,6 +686,17 @@ class Parser {
     return t?.value === 'void' && !!name && this.servoHelpers.has(name.value);
   }
 
+  /** ESP32-CAM block helper functions emitted by arduino-generator.ts. */
+  private isCamHelperDefinition(): boolean {
+    const t = this.tokens[this.current];
+    const name = this.tokens[this.current + 1];
+    return (
+      (t?.value === 'void' || t?.value === 'int') &&
+      !!name &&
+      (name.value === 'camInit' || name.value === 'camCaptureBytes' || name.value === 'camFlash')
+    );
+  }
+
   private skipFunction(): void {
     while (!this.check('EOF') && !this.check('PUNCTUATION', '{')) {
       // A prototype (no body) ends at its semicolon.
@@ -693,6 +717,71 @@ class Parser {
       .map(([k, v]) => `<value name="${k}">${v || num(defaults[k] ?? 0)}</value>`)
       .join('');
     return `<block type="arduino_servo_${kind}"><field name="PIN">${escapeXml(pin)}</field>${inputs}</block>`;
+  }
+
+  // ── LCD ──────────────────────────────────────────────────────────────────
+
+  private scanLcds(): void {
+    const tk = this.tokens;
+    for (let i = 0; i + 2 < tk.length; i++) {
+      const typeVal = tk[i]!.value;
+      if (typeVal !== 'LiquidCrystal_I2C' && typeVal !== 'LiquidCrystal') continue;
+      const nameTok = tk[i + 1];
+      if (!nameTok || nameTok.type !== 'IDENTIFIER') continue;
+      if (tk[i + 2]?.value !== '(') continue;
+      const args: string[] = [];
+      let j = i + 3;
+      while (j < tk.length && tk[j]!.value !== ')' && tk[j]!.value !== ';') {
+        if (tk[j]!.value !== ',') args.push(tk[j]!.value);
+        j++;
+      }
+      let addr = '0x27';
+      let size = '16x2';
+      if (typeVal === 'LiquidCrystal_I2C') {
+        if (args[0] && /^0x3f$/i.test(args[0])) addr = '0x3F';
+        if (args[1] === '20' || args[2] === '4') size = '20x4';
+      }
+      this.lcdConfigs.set(nameTok.value, { addr, size });
+    }
+  }
+
+  private scanOleds(): void {
+    const tk = this.tokens;
+    for (let i = 0; i + 2 < tk.length; i++) {
+      if (tk[i]!.value !== 'Adafruit_SSD1306') continue;
+      const nameTok = tk[i + 1];
+      if (!nameTok || nameTok.type !== 'IDENTIFIER') continue;
+      if (tk[i + 2]?.value !== '(') continue;
+      const args: string[] = [];
+      let j = i + 3;
+      while (j < tk.length && tk[j]!.value !== ')' && tk[j]!.value !== ';') {
+        if (tk[j]!.value !== ',') args.push(tk[j]!.value);
+        j++;
+      }
+      const size = args[1] === '32' ? '128x32' : '128x64';
+      this.oledConfigs.set(nameTok.value, { size });
+    }
+  }
+
+  private isLcdDeclaration(): boolean {
+    const t = this.tokens[this.current];
+    const name = this.tokens[this.current + 1];
+    const open = this.tokens[this.current + 2];
+    if (!t || !name || !open) return false;
+    return (
+      (t.value === 'LiquidCrystal_I2C' ||
+        t.value === 'LiquidCrystal' ||
+        t.value === 'Adafruit_SSD1306') &&
+      name.type === 'IDENTIFIER' &&
+      open.value === '('
+    );
+  }
+
+  private skipLcdDeclaration(): void {
+    while (!this.check('EOF') && !this.check('PUNCTUATION', ';')) {
+      this.advance();
+    }
+    this.consume('PUNCTUATION', ';');
   }
 
   private parseGlobalVariable(): BlockXml[] {
@@ -1419,6 +1508,17 @@ class Parser {
       return `<block type="logic_boolean"><field name="BOOL">${escapeXml(t.value.toUpperCase())}</field></block>`;
     }
 
+    if (t.type === 'KEYWORD' && t.value === 'String') {
+      this.advance();
+      if (this.check('PUNCTUATION', '(')) {
+        this.advance();
+        const innerXml = this.parseExpression(true);
+        this.consume('PUNCTUATION', ')');
+        return innerXml;
+      }
+      return `<block type="text"><field name="TEXT"></field></block>`;
+    }
+
     if (t.type === 'PUNCTUATION' && t.value === '{') {
       return this.parseInitializerList();
     }
@@ -1571,6 +1671,37 @@ class Parser {
       </block>`;
     }
 
+    if (name === 'camInit') {
+      const sizeMatch = args[0]?.match(/<field name="VAR">(FRAMESIZE_[A-Z0-9_]+)<\/field>/);
+      const validSizes = new Set([
+        'FRAMESIZE_QVGA',
+        'FRAMESIZE_VGA',
+        'FRAMESIZE_SVGA',
+        'FRAMESIZE_HD',
+      ]);
+      const size = sizeMatch && validSizes.has(sizeMatch[1]!) ? sizeMatch[1]! : 'FRAMESIZE_QVGA';
+      const quality = Math.max(4, Math.min(63, Number(this.getLiteralValue(args[1]) || 12) || 12));
+      return `<block type="arduino_cam_init">
+        <field name="SIZE">${size}</field>
+        <field name="QUALITY">${quality}</field>
+      </block>`;
+    }
+
+    if (name === 'camCaptureBytes') {
+      return `<block type="arduino_cam_capture"></block>`;
+    }
+
+    if (name === 'camFlash') {
+      const varState = args[0]?.match(/<field name="VAR">(HIGH|LOW)<\/field>/)?.[1];
+      const litState = this.getLiteralValue(args[0]);
+      const state = varState ?? (litState === '0' || litState === 'LOW' ? 'LOW' : 'HIGH');
+      return `<block type="arduino_cam_flash"><field name="STATE">${state}</field></block>`;
+    }
+
+    if (name === 'esp_camera_deinit') {
+      return `<block type="arduino_cam_deinit"></block>`;
+    }
+
     const standardFunctions = new Set([
       'pinMode',
       'digitalWrite',
@@ -1644,6 +1775,113 @@ class Parser {
       if (pin && methodName === 'detach') return this.servoBlock('release', pin, {});
     }
 
+    if ((this.lcdConfigs.has(objName) || objName === 'lcd') && !inExpression) {
+      const cfg = this.lcdConfigs.get(objName) ?? { addr: '0x27', size: '16x2' };
+      const num = (v: number) => `<block type="math_number"><field name="NUM">${v}</field></block>`;
+      const emptyText = `<block type="text"><field name="TEXT"></field></block>`;
+      if (methodName === 'init' || methodName === 'begin') {
+        const size =
+          methodName === 'begin' &&
+          (this.getLiteralValue(args[0]) === '20' || this.getLiteralValue(args[1]) === '4')
+            ? '20x4'
+            : cfg.size;
+        return `<block type="arduino_lcd_init">
+          <field name="ADDR">${escapeXml(cfg.addr)}</field>
+          <field name="SIZE">${escapeXml(size)}</field>
+        </block>`;
+      }
+      if (methodName === 'clear') {
+        return `<block type="arduino_lcd_clear"></block>`;
+      }
+      if (methodName === 'backlight') {
+        return `<block type="arduino_lcd_backlight"><field name="STATE">ON</field></block>`;
+      }
+      if (methodName === 'noBacklight') {
+        return `<block type="arduino_lcd_backlight"><field name="STATE">OFF</field></block>`;
+      }
+      if (methodName === 'setBacklight') {
+        const state = this.getLiteralValue(args[0]) === '0' ? 'OFF' : 'ON';
+        return `<block type="arduino_lcd_backlight"><field name="STATE">${state}</field></block>`;
+      }
+      if (methodName === 'setCursor') {
+        return `<block type="arduino_lcd_set_cursor">
+          <value name="COL">${args[0] || num(0)}</value>
+          <value name="ROW">${args[1] || num(0)}</value>
+        </block>`;
+      }
+      if (methodName === 'home') {
+        return `<block type="arduino_lcd_set_cursor">
+          <value name="COL">${num(0)}</value>
+          <value name="ROW">${num(0)}</value>
+        </block>`;
+      }
+      if (methodName === 'print') {
+        return `<block type="arduino_lcd_print">
+          <value name="TEXT">${args[0] || emptyText}</value>
+        </block>`;
+      }
+    }
+
+    if ((this.oledConfigs.has(objName) || objName === 'oled') && !inExpression) {
+      const cfg = this.oledConfigs.get(objName) ?? { size: '128x64' };
+      const num = (v: number) => `<block type="math_number"><field name="NUM">${v}</field></block>`;
+      const emptyText = `<block type="text"><field name="TEXT"></field></block>`;
+      if (methodName === 'begin') {
+        const addrRaw = this.getLiteralValue(args[1]) || '0x3C';
+        const addr = /^0x3d$/i.test(addrRaw) ? '0x3D' : '0x3C';
+        return `<block type="arduino_oled_init">
+          <field name="ADDR">${escapeXml(addr)}</field>
+          <field name="SIZE">${escapeXml(cfg.size)}</field>
+        </block>`;
+      }
+      if (methodName === 'setTextColor' || methodName === 'display') {
+        return '';
+      }
+      if (methodName === 'clearDisplay') {
+        return `<block type="arduino_oled_clear"></block>`;
+      }
+      if (methodName === 'invertDisplay') {
+        const val = this.getLiteralValue(args[0]);
+        const state = val === 'FALSE' || val === '0' ? 'OFF' : 'ON';
+        return `<block type="arduino_oled_invert"><field name="STATE">${state}</field></block>`;
+      }
+      if (methodName === 'drawRect' || methodName === 'fillRect') {
+        const mode = methodName === 'fillRect' ? 'FILL' : 'OUTLINE';
+        return `<block type="arduino_oled_draw_rect">
+          <field name="MODE">${mode}</field>
+          <value name="X">${args[0] || num(0)}</value>
+          <value name="Y">${args[1] || num(0)}</value>
+          <value name="W">${args[2] || num(10)}</value>
+          <value name="H">${args[3] || num(10)}</value>
+        </block>`;
+      }
+      if (methodName === 'drawCircle' || methodName === 'fillCircle') {
+        const mode = methodName === 'fillCircle' ? 'FILL' : 'OUTLINE';
+        return `<block type="arduino_oled_draw_circle">
+          <field name="MODE">${mode}</field>
+          <value name="X">${args[0] || num(64)}</value>
+          <value name="Y">${args[1] || num(32)}</value>
+          <value name="R">${args[2] || num(10)}</value>
+        </block>`;
+      }
+      if (methodName === 'setTextSize') {
+        const sizeVal = this.getLiteralValue(args[0]) || '1';
+        const clamped = ['1', '2', '3'].includes(sizeVal) ? sizeVal : '1';
+        return `<block type="__oled_size"><field name="SIZE">${clamped}</field></block>`;
+      }
+      if (methodName === 'setCursor') {
+        return `<block type="__oled_cursor">
+          <value name="X">${args[0] || num(0)}</value>
+          <value name="Y">${args[1] || num(0)}</value>
+        </block>`;
+      }
+      if (methodName === 'print' || methodName === 'println') {
+        return `<block type="__oled_print">
+          <value name="TEXT">${args[0] || emptyText}</value>
+        </block>`;
+      }
+    }
+
     const fullMethodName = `${objName}.${methodName}`;
     const callType = inExpression ? 'procedures_callreturn' : 'procedures_callnoreturn';
     return `<block type="${callType}">
@@ -1672,11 +1910,116 @@ class Parser {
     return null;
   }
 
+  private coalesceLcdBlocks(blocks: BlockXml[]): BlockXml[] {
+    const out: BlockXml[] = [];
+    for (let i = 0; i < blocks.length; i++) {
+      const cur = blocks[i];
+      if (!cur) continue;
+      const next = blocks[i + 1];
+      if (
+        cur.rawXml?.includes('type="arduino_lcd_init"') &&
+        next?.rawXml?.includes('type="arduino_lcd_backlight"') &&
+        next.rawXml.includes('<field name="STATE">ON</field>')
+      ) {
+        out.push(cur);
+        i++;
+        continue;
+      }
+      if (
+        cur.rawXml?.includes('type="arduino_oled_init"') &&
+        next?.rawXml?.includes('type="arduino_oled_clear"')
+      ) {
+        out.push(cur);
+        i++;
+        continue;
+      }
+      if (
+        cur.rawXml?.includes('type="__oled_size"') ||
+        cur.rawXml?.includes('type="__oled_cursor"') ||
+        cur.rawXml?.includes('type="__oled_print"')
+      ) {
+        let size = '1';
+        let xXml = '<block type="math_number"><field name="NUM">0</field></block>';
+        let yXml = '<block type="math_number"><field name="NUM">0</field></block>';
+        let k = i;
+        const comments: string[] = [];
+        while (k < blocks.length) {
+          const item = blocks[k];
+          if (!item?.rawXml) break;
+          if (item.rawXml.includes('type="__oled_size"')) {
+            size = item.rawXml.match(/<field name="SIZE">([^<]+)<\/field>/)?.[1] || '1';
+            if (item.comment) comments.push(item.comment);
+            k++;
+            continue;
+          }
+          if (item.rawXml.includes('type="__oled_cursor"')) {
+            xXml = item.rawXml.match(/<value name="X">([\s\S]+?)<\/value>/)?.[1] || xXml;
+            yXml = item.rawXml.match(/<value name="Y">([\s\S]+?)<\/value>/)?.[1] || yXml;
+            if (item.comment) comments.push(item.comment);
+            k++;
+            continue;
+          }
+          if (item.rawXml.includes('type="__oled_print"')) {
+            const textXml =
+              item.rawXml.match(/<value name="TEXT">([\s\S]+?)<\/value>/)?.[1] ||
+              '<block type="text"><field name="TEXT"></field></block>';
+            if (item.comment) comments.push(item.comment);
+            out.push({
+              type: 'raw_expr',
+              ...(comments.length ? { comment: comments.join(' ') } : {}),
+              rawXml: `<block type="arduino_oled_print_at">
+                <field name="SIZE">${escapeXml(size)}</field>
+                <value name="TEXT">${textXml}</value>
+                <value name="X">${xXml}</value>
+                <value name="Y">${yXml}</value>
+              </block>`,
+            });
+            i = k;
+            break;
+          }
+          break;
+        }
+        if (i === k && blocks[k]?.rawXml?.includes('type="__oled_print"')) continue;
+        if (k > i) {
+          i = k - 1;
+          continue;
+        }
+        continue;
+      }
+      if (
+        cur.rawXml?.includes('type="arduino_lcd_set_cursor"') &&
+        next?.rawXml?.includes('type="arduino_lcd_print"')
+      ) {
+        const colMatch = cur.rawXml.match(/<value name="COL">([\s\S]+?)<\/value>/);
+        const rowMatch = cur.rawXml.match(/<value name="ROW">([\s\S]+?)<\/value>/);
+        const textMatch = next.rawXml.match(/<value name="TEXT">([\s\S]+?)<\/value>/);
+        if (colMatch?.[1] && rowMatch?.[1] && textMatch?.[1]) {
+          out.push({
+            type: 'raw_expr',
+            ...(cur.comment || next.comment
+              ? { comment: [cur.comment, next.comment].filter(Boolean).join(' ') }
+              : {}),
+            rawXml: `<block type="arduino_lcd_print_at">
+              <value name="TEXT">${textMatch[1]}</value>
+              <value name="COL">${colMatch[1]}</value>
+              <value name="ROW">${rowMatch[1]}</value>
+            </block>`,
+          });
+          i++;
+          continue;
+        }
+      }
+      out.push(cur);
+    }
+    return out;
+  }
+
   private statementsToXml(blocks: BlockXml[]): string {
-    if (blocks.length === 0) return '';
+    const merged = this.coalesceLcdBlocks(blocks);
+    if (merged.length === 0) return '';
     let xml = '';
-    for (let i = blocks.length - 1; i >= 0; i--) {
-      const b = blocks[i];
+    for (let i = merged.length - 1; i >= 0; i--) {
+      const b = merged[i];
       if (!b) continue;
       if (b.rawXml) {
         let blockXml = b.rawXml;

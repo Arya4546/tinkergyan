@@ -29,6 +29,7 @@ export const SUPPORTED_BOARDS = [
   'esp32:esp32:esp32',
   'esp32:esp32:esp32s3',
   'esp32:esp32:esp32c3',
+  'esp32:esp32:esp32cam',
 ] as const;
 
 export type BoardFqbn = (typeof SUPPORTED_BOARDS)[number];

@@ -76,7 +76,12 @@ export function RunOnBar({
   const { status } = board;
 
   const detected = board.info?.target ?? null;
-  const mismatch = onBoard && status === 'connected' && detected && detected !== target;
+  const mismatch =
+    onBoard &&
+    status === 'connected' &&
+    Boolean(detected) &&
+    detected !== target &&
+    !(target === 'python-esp32cam' && detected === 'python-esp32');
 
   const choices: Array<{ id: PythonTarget; label: string; hint: string }> = [
     { id: 'python', label: 'This computer', hint: 'Runs in the browser. Nothing to plug in.' },
@@ -288,7 +293,7 @@ export function RunOnBar({
         )}
       </div>
 
-      {mismatch && (
+      {mismatch && detected && (
         <div className="flex items-center gap-2 text-xs rounded-lg px-2.5 py-1.5 bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-200">
           <AlertTriangle size={14} className="shrink-0" />
           <span className="flex-1 min-w-0">

@@ -185,6 +185,15 @@ const ESP32C3_PWM = ESP32C3_OUTPUT_CAPABLE;
 // ADC1 channels only (GPIO0/1/3/4 — GPIO2 is ADC1_CH2 but reserved above as strapping).
 const ESP32C3_ANALOG = ['0', '1', '3', '4'] as const;
 
+/**
+ * AI-Thinker ESP32-CAM exposes GPIO 2, 4, 12, 13, 14, 15, 16 on its side
+ * headers (plus internal Flash LED on GPIO 4 and red LED on GPIO 33).
+ */
+const ESP32CAM_OUTPUT_CAPABLE = ['4', '12', '13', '14', '15', '16', '2', '33'] as const;
+const ESP32CAM_DIGITAL = ['LED_BUILTIN', ...ESP32CAM_OUTPUT_CAPABLE] as const;
+const ESP32CAM_PWM = ['4', '12', '13', '14', '15', '16', '2'] as const;
+const ESP32CAM_ANALOG = ['4', '12', '13', '14', '15', '2'] as const;
+
 export const BOARD_DEFINITIONS: readonly BoardDefinition[] = [
   {
     fqbn: 'arduino:avr:uno',
@@ -253,6 +262,15 @@ export const BOARD_DEFINITIONS: readonly BoardDefinition[] = [
     // strapping/boot pin on C3 (see ESP32C3_OUTPUT_CAPABLE's comment above),
     // so this used to map LED_BUILTIN to a pin our own safety list elsewhere
     // calls dangerous. '4' is one of C3's own safe/output-capable pins.
+    builtinLed: '4',
+  },
+  {
+    fqbn: 'esp32:esp32:esp32cam',
+    label: 'ESP32-CAM',
+    digitalPins: ESP32CAM_DIGITAL,
+    pwmPins: ESP32CAM_PWM,
+    analogPins: ESP32CAM_ANALOG,
+    uploadBauds: [115200],
     builtinLed: '4',
   },
 ];

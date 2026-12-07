@@ -10,6 +10,9 @@ const { module } = await runnerImport(new URL('./blocks-env.mjs', import.meta.ur
 });
 export const {
   Blockly,
+  FIRMWARE,
+  BOARD_ONLY_BLOCKS,
+  PYTHON_BOARDS,
   pythonToBlocks,
   ConvertError,
   jsonToPython,

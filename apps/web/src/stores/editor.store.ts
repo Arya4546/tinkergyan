@@ -345,6 +345,30 @@ const ESP_PIN_PROFILES: Record<string, EspPinProfile> = {
     inputOnlyPins: [],
     safePinHint: 'Please use safe pins like 0, 1, 3, 4, 5, 6, 7, 10, or 11.',
   },
+  'esp32:esp32:esp32cam': {
+    boardName: 'ESP32-CAM',
+    reservedPins: [
+      '0',
+      '1',
+      '3',
+      '5',
+      '18',
+      '19',
+      '21',
+      '22',
+      '23',
+      '25',
+      '26',
+      '27',
+      '32',
+      '34',
+      '35',
+      '36',
+      '39',
+    ],
+    inputOnlyPins: [],
+    safePinHint: 'Please use safe pins like 2, 4 (Flash LED), 12, 13, 14, or 15.',
+  },
 };
 
 function detectEspPinConflicts(code: string, board: string): CompileError[] {

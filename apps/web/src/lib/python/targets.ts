@@ -11,7 +11,12 @@
  */
 import type { BoardFqbn } from '../boards';
 
-export type PythonTarget = 'python' | 'python-esp32' | 'python-esp32s3' | 'python-esp32c3';
+export type PythonTarget =
+  | 'python'
+  | 'python-esp32'
+  | 'python-esp32s3'
+  | 'python-esp32c3'
+  | 'python-esp32cam';
 export type PythonBoardTarget = Exclude<PythonTarget, 'python'>;
 
 export interface PythonBoardInfo {
@@ -37,6 +42,12 @@ export const PYTHON_BOARDS: readonly PythonBoardInfo[] = [
     label: 'ESP32-C3',
     fqbn: 'esp32:esp32:esp32c3',
     chipName: 'ESP32-C3',
+  },
+  {
+    target: 'python-esp32cam',
+    label: 'ESP32-CAM',
+    fqbn: 'esp32:esp32:esp32cam',
+    chipName: 'ESP32',
   },
 ];
 

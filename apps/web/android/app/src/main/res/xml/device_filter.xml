@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- USB CDC-ACM (Arduino Uno/Mega, ESP32-S2/S3/C3 native USB, Pico, generic CDC) -->
+    <usb-device class="2" />
+    <!-- Arduino -->
+    <usb-device vendor-id="9025" />
+    <usb-device vendor-id="10755" />
+    <!-- WCH CH340 / CH341 / CH9102 (Arduino clones, ESP8266, ESP32) -->
+    <usb-device vendor-id="6790" />
+    <!-- Silicon Labs CP210x (ESP32, ESP8266 NodeMCU) -->
+    <usb-device vendor-id="4292" />
+    <!-- FTDI -->
+    <usb-device vendor-id="1027" />
+    <!-- Espressif native USB (ESP32-S2/S3/C3/C6) -->
+    <usb-device vendor-id="12346" />
+    <!-- Adafruit / SparkFun / Raspberry Pi Pico -->
+    <usb-device vendor-id="9114" />
+    <usb-device vendor-id="6991" />
+    <usb-device vendor-id="11914" />
+</resources>

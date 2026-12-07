@@ -37,13 +37,19 @@ arduinoGenerator.INDENT = '  ';
 
 const RESERVED_WORDS =
   'alignas,alignof,and,and_eq,asm,auto,bitand,bitor,bool,break,case,catch,char,char8_t,char16_t,char32_t,class,compl,concept,const,consteval,constexpr,constinit,const_cast,continue,co_await,co_return,co_yield,decltype,default,delete,do,double,dynamic_cast,else,enum,explicit,export,extern,false,float,for,friend,goto,if,inline,int,long,mutable,namespace,new,noexcept,not,not_eq,nullptr,operator,or,or_eq,private,protected,public,register,reinterpret_cast,requires,return,short,signed,sizeof,static,static_assert,static_cast,struct,switch,template,this,thread_local,throw,true,try,typedef,typeid,typename,union,unsigned,using,virtual,void,volatile,wchar_t,while,xor,xor_eq,' +
-  'setup,loop,pinMode,digitalWrite,digitalRead,analogRead,analogWrite,delay,delayMicroseconds,millis,micros,Serial,HIGH,LOW,INPUT,OUTPUT,INPUT_PULLUP,LED_BUILTIN';
+  'setup,loop,pinMode,digitalWrite,digitalRead,analogRead,analogWrite,delay,delayMicroseconds,millis,micros,Serial,Wire,lcd,oled,HIGH,LOW,INPUT,OUTPUT,INPUT_PULLUP,LED_BUILTIN';
 
 arduinoGenerator.addReservedWords(RESERVED_WORDS);
 
 (arduinoGenerator as any).init = function (workspace: Workspace) {
   this.definitions_ = Object.create(null);
   this.functionNames_ = Object.create(null);
+  this.lcdUsed_ = false;
+  this.lcdInitialized_ = false;
+  this.oledUsed_ = false;
+  this.oledInitialized_ = false;
+  this.camUsed_ = false;
+  this.camInitialized_ = false;
 
   if (!this.nameDB_) {
     this.nameDB_ = new Names(this.RESERVED_WORDS_ || '');
@@ -75,6 +81,8 @@ export function detectServoObjects(code: string, definitions?: Record<string, st
     'EEPROM',
     'SD',
     'File',
+    'lcd',
+    'oled',
     'api',
     'console',
     'Math',
@@ -122,6 +130,11 @@ export function detectServoObjects(code: string, definitions?: Record<string, st
  * collected during generation, then wraps with the Arduino boilerplate header.
  */
 (arduinoGenerator as any).finish = function (code: string): string {
+  // Ensure auto-injected helper definitions exist before collecting varDecls
+  if (this.camUsed_ && !this.camInitialized_ && !this.definitions_['cam_init_helper']) {
+    this.definitions_['cam_init_helper'] = CAM_INIT_HELPER;
+  }
+
   // Collect variable declarations stored by variables_set blocks
   const varDecls = Object.values(this.definitions_).join('\n');
 
@@ -150,6 +163,60 @@ export function detectServoObjects(code: string, definitions?: Record<string, st
     }
   }
 
+  // Auto-init LCD in setup() when LCD blocks were used without a setup block
+  if (this.lcdUsed_ && !this.lcdInitialized_) {
+    if (processedCode.includes('void setup() {\n  // empty\n')) {
+      processedCode = processedCode.replace(
+        'void setup() {\n  // empty\n',
+        'void setup() {\n  lcd.init();\n  lcd.backlight();\n',
+      );
+    } else if (processedCode.includes('void setup() {')) {
+      processedCode = processedCode.replace(
+        'void setup() {',
+        'void setup() {\n  lcd.init();\n  lcd.backlight();',
+      );
+    } else {
+      processedCode = `void setup() {\n  lcd.init();\n  lcd.backlight();\n}\n\n${processedCode}`;
+    }
+  }
+
+  // Auto-init OLED in setup() when OLED blocks were used without a setup block
+  if (this.oledUsed_ && !this.oledInitialized_) {
+    const oledInitSnippet =
+      '  oled.begin(SSD1306_SWITCHCAPVCC, 0x3C);\n  oled.clearDisplay();\n  oled.setTextColor(SSD1306_WHITE);\n  oled.display();\n';
+    if (processedCode.includes('void setup() {\n  // empty\n')) {
+      processedCode = processedCode.replace(
+        'void setup() {\n  // empty\n',
+        `void setup() {\n${oledInitSnippet}`,
+      );
+    } else if (processedCode.includes('void setup() {')) {
+      processedCode = processedCode.replace(
+        'void setup() {',
+        `void setup() {\n${oledInitSnippet.trimEnd()}`,
+      );
+    } else {
+      processedCode = `void setup() {\n${oledInitSnippet}}\n\n${processedCode}`;
+    }
+  }
+
+  // Auto-init ESP32-CAM in setup() when capture/flash/stop blocks are used without a setup block
+  if (this.camUsed_ && !this.camInitialized_) {
+    const camInitSnippet = '  camInit(FRAMESIZE_QVGA, 12);\n';
+    if (processedCode.includes('void setup() {\n  // empty\n')) {
+      processedCode = processedCode.replace(
+        'void setup() {\n  // empty\n',
+        `void setup() {\n${camInitSnippet}`,
+      );
+    } else if (processedCode.includes('void setup() {')) {
+      processedCode = processedCode.replace(
+        'void setup() {',
+        `void setup() {\n${camInitSnippet.trimEnd()}`,
+      );
+    } else {
+      processedCode = `void setup() {\n${camInitSnippet}}\n\n${processedCode}`;
+    }
+  }
+
   // Board-aware header: use the correct include for the selected board
   const board = useEditorStore.getState().board;
   let include = '#include <Arduino.h>';
@@ -157,6 +224,35 @@ export function detectServoObjects(code: string, definitions?: Record<string, st
     include = '#include <ESP8266WiFi.h>';
   }
   let header = `// Generated by Tinkergyan Block Editor\n${include}\n`;
+  const needsWire =
+    this.lcdUsed_ ||
+    this.oledUsed_ ||
+    processedCode.includes('LiquidCrystal_I2C') ||
+    processedCode.includes('Adafruit_SSD1306');
+  if (needsWire && !processedCode.includes('<Wire.h>')) {
+    header += '#include <Wire.h>\n';
+  }
+  if (
+    (this.lcdUsed_ || processedCode.includes('LiquidCrystal_I2C')) &&
+    !processedCode.includes('<LiquidCrystal_I2C.h>')
+  ) {
+    header += '#include <LiquidCrystal_I2C.h>\n';
+  }
+  if (this.oledUsed_ || processedCode.includes('Adafruit_SSD1306')) {
+    if (!processedCode.includes('<Adafruit_GFX.h>')) header += '#include <Adafruit_GFX.h>\n';
+    if (!processedCode.includes('<Adafruit_SSD1306.h>'))
+      header += '#include <Adafruit_SSD1306.h>\n';
+  }
+  if (
+    this.camUsed_ ||
+    processedCode.includes('esp_camera_') ||
+    processedCode.includes('camInit(') ||
+    processedCode.includes('camCaptureBytes(')
+  ) {
+    if (!processedCode.includes('esp_camera.h')) {
+      header += '#include "esp_camera.h"\n';
+    }
+  }
   if (processedCode.includes('LED_BUILTIN') || (varDecls && varDecls.includes('LED_BUILTIN'))) {
     // Only kicks in when the installed board package doesn't already define
     // LED_BUILTIN itself (#ifndef guard). Was hardcoded to pin 2 for every
@@ -191,11 +287,13 @@ export function detectServoObjects(code: string, definitions?: Record<string, st
     }
   }
 
-  // Servo objects first, then variables, then helper functions (blank line before each).
+  // Hardware objects first, then variables, then helper functions (blank line before each).
+  const isHwObject = (k: string) =>
+    k.startsWith('servo_object_') || k === 'lcd_object' || k === 'oled_object';
   const defs = Object.entries(this.definitions_ as Record<string, string>);
   const cleanVarDecls = [
-    ...defs.filter(([k]) => k.startsWith('servo_object_')),
-    ...defs.filter(([k]) => !k.startsWith('servo_object_')),
+    ...defs.filter(([k]) => isHwObject(k)),
+    ...defs.filter(([k]) => !isHwObject(k)),
   ]
     .map(([, v]) => (v.includes('\n') ? `\n${v}` : v))
     .join('\n');
@@ -294,6 +392,10 @@ type ArduinoGen = CodeGenerator & {
   definitions_: Record<string, string>;
   nameDB_: Names;
   FUNCTION_NAME_PLACEHOLDER_: string;
+  lcdUsed_?: boolean;
+  lcdInitialized_?: boolean;
+  oledUsed_?: boolean;
+  oledInitialized_?: boolean;
 };
 
 /** The Servo object for a pin (servo_9, servo_D1…), declared once per sketch. */
@@ -409,6 +511,200 @@ function setBlockWarning(block: Block, text: string | null): void {
     'servo-timer',
   );
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// LCD DISPLAY (I2C — LiquidCrystal_I2C)
+// ─────────────────────────────────────────────────────────────────────────────
+
+function ensureLcdObject(generator: CodeGenerator): void {
+  const g = generator as ArduinoGen;
+  g.lcdUsed_ = true;
+  if (!g.definitions_['lcd_object']) {
+    g.definitions_['lcd_object'] = 'LiquidCrystal_I2C lcd(0x27, 16, 2);';
+  }
+}
+
+arduinoGenerator.forBlock['arduino_lcd_init'] = function (block, generator) {
+  const g = generator as ArduinoGen;
+  const addr = (block.getFieldValue('ADDR') as string) || '0x27';
+  const size = (block.getFieldValue('SIZE') as string) || '16x2';
+  const [cols, rows] = size === '20x4' ? ['20', '4'] : ['16', '2'];
+  g.lcdUsed_ = true;
+  g.lcdInitialized_ = true;
+  g.definitions_['lcd_object'] = `LiquidCrystal_I2C lcd(${addr}, ${cols}, ${rows});`;
+  return 'lcd.init();\nlcd.backlight();\n';
+};
+
+arduinoGenerator.forBlock['arduino_lcd_print_at'] = function (block, generator) {
+  ensureLcdObject(generator);
+  const text = generator.valueToCode(block, 'TEXT', Order.NONE) || '""';
+  const col = generator.valueToCode(block, 'COL', Order.NONE) || '0';
+  const row = generator.valueToCode(block, 'ROW', Order.NONE) || '0';
+  return `lcd.setCursor(${col}, ${row});\nlcd.print(${text});\n`;
+};
+
+arduinoGenerator.forBlock['arduino_lcd_set_cursor'] = function (block, generator) {
+  ensureLcdObject(generator);
+  const col = generator.valueToCode(block, 'COL', Order.NONE) || '0';
+  const row = generator.valueToCode(block, 'ROW', Order.NONE) || '0';
+  return `lcd.setCursor(${col}, ${row});\n`;
+};
+
+arduinoGenerator.forBlock['arduino_lcd_print'] = function (block, generator) {
+  ensureLcdObject(generator);
+  const text = generator.valueToCode(block, 'TEXT', Order.NONE) || '""';
+  return `lcd.print(${text});\n`;
+};
+
+arduinoGenerator.forBlock['arduino_lcd_clear'] = function (_block, generator) {
+  ensureLcdObject(generator);
+  return 'lcd.clear();\n';
+};
+
+arduinoGenerator.forBlock['arduino_lcd_backlight'] = function (block, generator) {
+  ensureLcdObject(generator);
+  const state = block.getFieldValue('STATE') as string;
+  return state === 'OFF' ? 'lcd.noBacklight();\n' : 'lcd.backlight();\n';
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// OLED DISPLAY (I2C — Adafruit SSD1306)
+// ─────────────────────────────────────────────────────────────────────────────
+
+function ensureOledObject(generator: CodeGenerator): void {
+  const g = generator as ArduinoGen;
+  g.oledUsed_ = true;
+  if (!g.definitions_['oled_object']) {
+    g.definitions_['oled_object'] = 'Adafruit_SSD1306 oled(128, 64, &Wire, -1);';
+  }
+}
+
+arduinoGenerator.forBlock['arduino_oled_init'] = function (block, generator) {
+  const g = generator as ArduinoGen;
+  const addr = (block.getFieldValue('ADDR') as string) || '0x3C';
+  const size = (block.getFieldValue('SIZE') as string) || '128x64';
+  const [w, h] = size === '128x32' ? ['128', '32'] : ['128', '64'];
+  g.oledUsed_ = true;
+  g.oledInitialized_ = true;
+  g.definitions_['oled_object'] = `Adafruit_SSD1306 oled(${w}, ${h}, &Wire, -1);`;
+  return `oled.begin(SSD1306_SWITCHCAPVCC, ${addr});\noled.clearDisplay();\noled.setTextColor(SSD1306_WHITE);\noled.display();\n`;
+};
+
+arduinoGenerator.forBlock['arduino_oled_print_at'] = function (block, generator) {
+  ensureOledObject(generator);
+  const text = generator.valueToCode(block, 'TEXT', Order.NONE) || '""';
+  const x = generator.valueToCode(block, 'X', Order.NONE) || '0';
+  const y = generator.valueToCode(block, 'Y', Order.NONE) || '0';
+  const size = (block.getFieldValue('SIZE') as string) || '1';
+  return `oled.setTextSize(${size});\noled.setCursor(${x}, ${y});\noled.println(${text});\noled.display();\n`;
+};
+
+arduinoGenerator.forBlock['arduino_oled_draw_rect'] = function (block, generator) {
+  ensureOledObject(generator);
+  const mode = block.getFieldValue('MODE') as string;
+  const x = generator.valueToCode(block, 'X', Order.NONE) || '0';
+  const y = generator.valueToCode(block, 'Y', Order.NONE) || '0';
+  const w = generator.valueToCode(block, 'W', Order.NONE) || '10';
+  const h = generator.valueToCode(block, 'H', Order.NONE) || '10';
+  const fn = mode === 'FILL' ? 'fillRect' : 'drawRect';
+  return `oled.${fn}(${x}, ${y}, ${w}, ${h}, SSD1306_WHITE);\noled.display();\n`;
+};
+
+arduinoGenerator.forBlock['arduino_oled_draw_circle'] = function (block, generator) {
+  ensureOledObject(generator);
+  const mode = block.getFieldValue('MODE') as string;
+  const x = generator.valueToCode(block, 'X', Order.NONE) || '64';
+  const y = generator.valueToCode(block, 'Y', Order.NONE) || '32';
+  const r = generator.valueToCode(block, 'R', Order.NONE) || '10';
+  const fn = mode === 'FILL' ? 'fillCircle' : 'drawCircle';
+  return `oled.${fn}(${x}, ${y}, ${r}, SSD1306_WHITE);\noled.display();\n`;
+};
+
+arduinoGenerator.forBlock['arduino_oled_clear'] = function (_block, generator) {
+  ensureOledObject(generator);
+  return 'oled.clearDisplay();\noled.display();\n';
+};
+
+arduinoGenerator.forBlock['arduino_oled_invert'] = function (block, generator) {
+  ensureOledObject(generator);
+  const state = block.getFieldValue('STATE') as string;
+  return state === 'ON' ? 'oled.invertDisplay(true);\n' : 'oled.invertDisplay(false);\n';
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ESP32-CAM (AI-Thinker esp_camera.h)
+// ─────────────────────────────────────────────────────────────────────────────
+
+const CAM_INIT_HELPER = `void camInit(framesize_t size, int quality) {
+  camera_config_t config;
+  config.ledc_channel = LEDC_CHANNEL_0;
+  config.ledc_timer = LEDC_TIMER_0;
+  config.pin_d0 = 5;
+  config.pin_d1 = 18;
+  config.pin_d2 = 19;
+  config.pin_d3 = 21;
+  config.pin_d4 = 36;
+  config.pin_d5 = 39;
+  config.pin_d6 = 34;
+  config.pin_d7 = 35;
+  config.pin_xclk = 0;
+  config.pin_pclk = 22;
+  config.pin_vsync = 25;
+  config.pin_href = 23;
+  config.pin_sccb_sda = 26;
+  config.pin_sccb_scl = 27;
+  config.pin_pwdn = 32;
+  config.pin_reset = -1;
+  config.xclk_freq_hz = 20000000;
+  config.pixel_format = PIXFORMAT_JPEG;
+  config.frame_size = size;
+  config.jpeg_quality = quality;
+  config.fb_count = psramFound() ? 2 : 1;
+  config.grab_mode = CAMERA_GRAB_WHEN_EMPTY;
+  esp_camera_init(&config);
+}`;
+
+const CAM_CAPTURE_HELPER = `int camCaptureBytes() {
+  camera_fb_t* fb = esp_camera_fb_get();
+  if (!fb) return 0;
+  int len = (int)fb->len;
+  esp_camera_fb_return(fb);
+  return len;
+}`;
+
+const CAM_FLASH_HELPER = `void camFlash(int state) {
+  pinMode(4, OUTPUT);
+  digitalWrite(4, state);
+}`;
+
+arduinoGenerator.forBlock['arduino_cam_init'] = function (block, generator) {
+  const gen = generator as any;
+  gen.camUsed_ = true;
+  gen.camInitialized_ = true;
+  gen.definitions_['cam_init_helper'] = CAM_INIT_HELPER;
+  const size = (block.getFieldValue('SIZE') as string) || 'FRAMESIZE_QVGA';
+  const quality = Number(block.getFieldValue('QUALITY') ?? 12);
+  return `camInit(${size}, ${quality});\n`;
+};
+
+arduinoGenerator.forBlock['arduino_cam_capture'] = function (_block, generator) {
+  const gen = generator as any;
+  gen.camUsed_ = true;
+  gen.definitions_['cam_capture_helper'] = CAM_CAPTURE_HELPER;
+  return ['camCaptureBytes()', Order.ATOMIC] as [string, Order];
+};
+
+arduinoGenerator.forBlock['arduino_cam_flash'] = function (block, generator) {
+  const gen = generator as any;
+  gen.definitions_['cam_flash_helper'] = CAM_FLASH_HELPER;
+  const state = (block.getFieldValue('STATE') as string) || 'HIGH';
+  return `camFlash(${state});\n`;
+};
+
+arduinoGenerator.forBlock['arduino_cam_deinit'] = function (_block, generator) {
+  (generator as any).camUsed_ = true;
+  return 'esp_camera_deinit();\n';
+};
 
 // ─────────────────────────────────────────────────────────────────────────────
 // CONTROL / TIMING

@@ -40,6 +40,12 @@ export const FIRMWARE: Record<PythonBoardTarget, FirmwareFile> = {
     size: 1754736,
     sha256: 'bf72ed9eb88ad3a8f49d02c3d371f9ea34c90a8a303aeb9e324d8efd4a2a655a',
   },
+  'python-esp32cam': {
+    url: '/micropython/esp32cam-v1.21.0.bin',
+    address: 0x1000,
+    size: 1433072,
+    sha256: 'd23e4e4e35844537f2b7f4693c80bc7d603cdbd51c09013b304326607cc138ab',
+  },
 };
 
 const cache = new Map<PythonBoardTarget, Promise<Uint8Array>>();
@@ -108,15 +114,20 @@ export function loadFirmware(target: PythonBoardTarget): Promise<Uint8Array> {
 /** The firmware for a chip esptool-js identified, or a message a student can act on. */
 export async function firmwareForChip(
   chipName: string,
+  preferredTarget?: PythonBoardTarget | null,
 ): Promise<{ data: Uint8Array; address: number; target: PythonBoardTarget }> {
-  const target = targetForChip(chipName);
-  if (!target) {
+  const detectedTarget = targetForChip(chipName);
+  if (!detectedTarget) {
     throw new Error(
       chipName === 'ESP8266'
-        ? 'This board is an ESP8266. Python projects work with ESP32, ESP32-S3 and ESP32-C3 boards. You can still use it in a blocks or C++ project.'
-        : `This board is a ${chipName}. Python projects work with ESP32, ESP32-S3 and ESP32-C3 boards.`,
+        ? 'This board is an ESP8266. Python projects work with ESP32, ESP32-S3, ESP32-C3 and ESP32-CAM boards. You can still use it in a blocks or C++ project.'
+        : `This board is a ${chipName}. Python projects work with ESP32, ESP32-S3, ESP32-C3 and ESP32-CAM boards.`,
     );
   }
+  const target: PythonBoardTarget =
+    detectedTarget === 'python-esp32' && preferredTarget === 'python-esp32cam'
+      ? 'python-esp32cam'
+      : detectedTarget;
   const data = await loadFirmware(target);
   return { data, address: FIRMWARE[target].address, target };
 }

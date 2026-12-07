@@ -39,11 +39,29 @@ export const useUIStore = create<UIState>((set) => ({
 
   addToast: (toastProps) => {
     const id = Math.random().toString(36).substring(2, 9);
-    set((state) => ({ toasts: [...state.toasts, { ...toastProps, id }] }));
-    // Auto remove after 3s
+    const duration =
+      toastProps.type === 'error' ||
+      toastProps.type === 'warning' ||
+      (toastProps.message?.length ?? 0) > 80
+        ? 7000
+        : 3000;
+    let added = false;
+    set((state) => {
+      // Avoid stacking identical toasts when a user taps Connect repeatedly.
+      const duplicate = state.toasts.some(
+        (t) =>
+          t.type === toastProps.type &&
+          t.title === toastProps.title &&
+          t.message === toastProps.message,
+      );
+      if (duplicate) return state;
+      added = true;
+      return { toasts: [...state.toasts, { ...toastProps, id }] };
+    });
+    if (!added) return;
     setTimeout(() => {
       set((state) => ({ toasts: state.toasts.filter((t) => t.id !== id) }));
-    }, 3000);
+    }, duration);
   },
 
   removeToast: (id) => set((state) => ({ toasts: state.toasts.filter((t) => t.id !== id) })),

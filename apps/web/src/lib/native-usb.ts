@@ -175,7 +175,9 @@ class NativeUsb {
     });
   }
 
-  async requestDevice(options: { filters: Array<{ vendorId?: number }> }): Promise<UsbDevice> {
+  async requestDevice(options: {
+    filters: Array<{ vendorId?: number; classCode?: number }>;
+  }): Promise<UsbDevice> {
     const vendorIds = options.filters.flatMap((f) =>
       f.vendorId === undefined ? [] : [f.vendorId],
     );

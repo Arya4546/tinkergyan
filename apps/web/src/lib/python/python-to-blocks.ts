@@ -113,8 +113,8 @@ export interface ConvertOptions {
 // ── Things blocks make that are skipped when reading their code back ─────────
 
 /** Modules the blocks import (the import is written again when needed). */
-const BLOCK_MODULES = new Set(['time', 'math', 'random', 'ai', 'dht']);
-const MACHINE_NAMES = new Set(['Pin', 'PWM', 'ADC', 'time_pulse_us']);
+const BLOCK_MODULES = new Set(['time', 'math', 'random', 'ai', 'dht', 'lcd_i2c', 'ssd1306']);
+const MACHINE_NAMES = new Set(['Pin', 'PWM', 'ADC', 'SoftI2C', 'time_pulse_us']);
 const BOARD_HELPERS = new Set([
   'write_pin',
   'pwm_on',
@@ -128,6 +128,20 @@ const BOARD_HELPERS = new Set([
   'play_tone',
   'read_distance_cm',
   'read_dht',
+  'setup_lcd',
+  'lcd_print',
+  'lcd_clear',
+  'lcd_backlight',
+  'setup_oled',
+  'oled_print',
+  'oled_rect',
+  'oled_circle',
+  'oled_clear',
+  'oled_invert',
+  'cam_init',
+  'cam_capture_bytes',
+  'cam_flash',
+  'cam_stop',
 ]);
 
 const squash = (s: string) =>
@@ -198,6 +212,20 @@ function blockTemplates(): Templates {
       { type: 'py_tone', inputs: { FREQ: n(1), SECONDS: n(1) } },
       show({ type: 'py_distance' }),
       show({ type: 'py_dht' }),
+      { type: 'py_lcd_setup' },
+      { type: 'py_lcd_print', inputs: { TEXT: v('a'), COL: n(0), ROW: n(0) } },
+      { type: 'py_lcd_clear' },
+      { type: 'py_lcd_backlight', fields: { STATE: 'ON' } },
+      { type: 'py_oled_setup' },
+      { type: 'py_oled_print', inputs: { TEXT: v('a'), X: n(0), Y: n(0) } },
+      { type: 'py_oled_rect', inputs: { X: n(0), Y: n(0), W: n(10), H: n(10) } },
+      { type: 'py_oled_circle', inputs: { X: n(0), Y: n(0), R: n(10) } },
+      { type: 'py_oled_clear' },
+      { type: 'py_oled_invert', fields: { STATE: 'ON' } },
+      { type: 'py_cam_init' },
+      show({ type: 'py_cam_capture' }),
+      { type: 'py_cam_flash', fields: { STATE: 'ON' } },
+      { type: 'py_cam_deinit' },
     ];
     Blockly.serialization.workspaces.load(
       {
@@ -846,6 +874,10 @@ class Converter {
       if (mod === 'machine') {
         if (!this.options.onBoard) this.boardOnly(n);
         for (const name of names) if (!MACHINE_NAMES.has(name)) this.noModule(n, `machine.${name}`);
+        return names;
+      }
+      if (mod === 'lcd_i2c' || mod === 'ssd1306') {
+        if (!this.options.onBoard) this.boardOnly(n);
         return names;
       }
       if (!BLOCK_MODULES.has(mod) || mod === 'dht') this.noModule(n, mod);
@@ -2718,6 +2750,116 @@ class Converter {
           fields: { WHAT: what, KIND: kind, PIN: this.pin(n, 'py_dht', 'PIN', lit(0)) },
         });
       }
+      case 'setup_lcd': {
+        need(5);
+        const addrRaw = this.src(args[2]!);
+        const addr = /^0x3f$/i.test(addrRaw) ? '0x3F' : '0x27';
+        const size = this.src(args[3]!) === '20' || this.src(args[4]!) === '4' ? '20x4' : '16x2';
+        return stmt({
+          type: 'py_lcd_setup',
+          fields: {
+            SDA: this.pin(n, 'py_lcd_setup', 'SDA', lit(0)),
+            SCL: this.pin(n, 'py_lcd_setup', 'SCL', lit(1)),
+            ADDR: addr,
+            SIZE: size,
+          },
+        });
+      }
+      case 'lcd_print':
+        need(3);
+        return stmt(this.block('py_lcd_print', n, {}, { TEXT: e(0), COL: e(1), ROW: e(2) }));
+      case 'lcd_clear':
+        need(0);
+        return stmt({ type: 'py_lcd_clear' });
+      case 'lcd_backlight': {
+        need(1);
+        const on = this.src(args[0]!);
+        if (on !== 'True' && on !== 'False')
+          this.fail(args[0]!, 'Blocks need True or False written out here.');
+        return stmt({ type: 'py_lcd_backlight', fields: { STATE: on === 'True' ? 'ON' : 'OFF' } });
+      }
+      case 'setup_oled': {
+        need(5);
+        const addrRaw = this.src(args[2]!);
+        const addr = /^0x3d$/i.test(addrRaw) ? '0x3D' : '0x3C';
+        const size = this.src(args[4]!) === '32' ? '128x32' : '128x64';
+        return stmt({
+          type: 'py_oled_setup',
+          fields: {
+            SDA: this.pin(n, 'py_oled_setup', 'SDA', lit(0)),
+            SCL: this.pin(n, 'py_oled_setup', 'SCL', lit(1)),
+            ADDR: addr,
+            SIZE: size,
+          },
+        });
+      }
+      case 'oled_print':
+        need(3);
+        return stmt(this.block('py_oled_print', n, {}, { TEXT: e(0), X: e(1), Y: e(2) }));
+      case 'oled_rect': {
+        need(5);
+        const fill = this.src(args[4]!);
+        if (fill !== 'True' && fill !== 'False')
+          this.fail(args[4]!, 'Blocks need True or False written out here.');
+        return stmt(
+          this.block(
+            'py_oled_rect',
+            n,
+            { MODE: fill === 'True' ? 'FILL' : 'OUTLINE' },
+            { X: e(0), Y: e(1), W: e(2), H: e(3) },
+          ),
+        );
+      }
+      case 'oled_circle': {
+        need(4);
+        const fill = this.src(args[3]!);
+        if (fill !== 'True' && fill !== 'False')
+          this.fail(args[3]!, 'Blocks need True or False written out here.');
+        return stmt(
+          this.block(
+            'py_oled_circle',
+            n,
+            { MODE: fill === 'True' ? 'FILL' : 'OUTLINE' },
+            { X: e(0), Y: e(1), R: e(2) },
+          ),
+        );
+      }
+      case 'oled_clear':
+        need(0);
+        return stmt({ type: 'py_oled_clear' });
+      case 'oled_invert': {
+        need(1);
+        const on = this.src(args[0]!);
+        if (on !== 'True' && on !== 'False')
+          this.fail(args[0]!, 'Blocks need True or False written out here.');
+        return stmt({ type: 'py_oled_invert', fields: { STATE: on === 'True' ? 'ON' : 'OFF' } });
+      }
+      case 'cam_init': {
+        need(2);
+        const rawSize = args[0]!.name === 'String' ? this.stringValue(args[0]!) : '';
+        const valid = new Set(['QVGA', 'VGA', 'SVGA', 'HD']);
+        const size = valid.has(rawSize) ? rawSize : 'QVGA';
+        const rawQuality = this.intLiteral(args[1]!);
+        const quality =
+          rawQuality !== null ? Math.max(4, Math.min(63, Math.trunc(rawQuality))) : 12;
+        return stmt({
+          type: 'py_cam_init',
+          fields: { SIZE: size, QUALITY: quality },
+        });
+      }
+      case 'cam_capture_bytes':
+        need(0);
+        return value({ type: 'py_cam_capture' });
+      case 'cam_flash': {
+        need(1);
+        const on = this.src(args[0]!);
+        if (on !== 'True' && on !== 'False')
+          this.fail(args[0]!, 'Blocks need True or False written out here.');
+        return stmt({ type: 'py_cam_flash', fields: { STATE: on === 'True' ? 'ON' : 'OFF' } });
+      }
+      case 'cam_stop':
+        need(0);
+        return stmt({ type: 'py_cam_deinit' });
     }
     return null;
   }

@@ -27,6 +27,7 @@ import {
 } from './mp-board';
 import { firmwareForChip, loadFirmware } from './firmware';
 import { AI_CONTROL_LINES, AI_MODULE, aiLine, usesAi } from './ai-module';
+import { LCD_MODULE, OLED_MODULE, usesLcd, usesOled } from './display-modules';
 import { exactLineFilter } from './output-filter';
 
 export type BoardStatus =
@@ -244,7 +245,7 @@ export function usePythonBoard(target: PythonBoardTarget | null): PythonBoardSta
       const flashOnce = (baudrate: number) =>
         new WebSerialFlasher(port).flashMicroPython(
           async (chipName) => {
-            const fw = await firmwareForChip(chipName);
+            const fw = await firmwareForChip(chipName, target);
             installed = fw.target;
             return fw;
           },
@@ -326,7 +327,7 @@ export function usePythonBoard(target: PythonBoardTarget | null): PythonBoardSta
       busyRef.current = false;
       if (mountedRef.current) setInstall(null);
     }
-  }, [attach]);
+  }, [attach, target]);
 
   /** Wrap a board operation as a run backend for usePythonRun. */
   const makeBackend = useCallback(
@@ -372,8 +373,11 @@ export function usePythonBoard(target: PythonBoardTarget | null): PythonBoardSta
     };
   };
 
-  const helperFiles = (code: string): Record<string, string> =>
-    usesAi(code) ? { '/ai.py': AI_MODULE } : {};
+  const helperFiles = (code: string): Record<string, string> => ({
+    ...(usesAi(code) ? { '/ai.py': AI_MODULE } : {}),
+    ...(usesLcd(code) ? { '/lcd_i2c.py': LCD_MODULE } : {}),
+    ...(usesOled(code) ? { '/ssd1306.py': OLED_MODULE } : {}),
+  });
 
   const backend = useCallback<RunBackend>(
     (code, handlers) =>

@@ -136,6 +136,112 @@ javascriptGenerator.forBlock['arduino_servo_release'] = function () {
   return 'await api.tick();\n';
 };
 
+// ─── LCD DISPLAY ────────────────────────────────────────────────────────────
+
+javascriptGenerator.forBlock['arduino_lcd_init'] = function (block) {
+  const size = (block.getFieldValue('SIZE') as string) || '16x2';
+  const [cols, rows] = size === '20x4' ? [20, 4] : [16, 2];
+  return `await api.lcdInit(${cols}, ${rows});\n`;
+};
+
+javascriptGenerator.forBlock['arduino_lcd_print_at'] = function (block, generator) {
+  const text = generator.valueToCode(block, 'TEXT', Order.NONE) || '""';
+  const col = generator.valueToCode(block, 'COL', Order.NONE) || '0';
+  const row = generator.valueToCode(block, 'ROW', Order.NONE) || '0';
+  return `await api.lcdSetCursor(${col}, ${row});\nawait api.lcdPrint(${text});\n`;
+};
+
+javascriptGenerator.forBlock['arduino_lcd_set_cursor'] = function (block, generator) {
+  const col = generator.valueToCode(block, 'COL', Order.NONE) || '0';
+  const row = generator.valueToCode(block, 'ROW', Order.NONE) || '0';
+  return `await api.lcdSetCursor(${col}, ${row});\n`;
+};
+
+javascriptGenerator.forBlock['arduino_lcd_print'] = function (block, generator) {
+  const text = generator.valueToCode(block, 'TEXT', Order.NONE) || '""';
+  return `await api.lcdPrint(${text});\n`;
+};
+
+javascriptGenerator.forBlock['arduino_lcd_clear'] = function () {
+  return 'await api.lcdClear();\n';
+};
+
+javascriptGenerator.forBlock['arduino_lcd_backlight'] = function (block) {
+  const on = block.getFieldValue('STATE') !== 'OFF';
+  return `await api.lcdBacklight(${on ? 'true' : 'false'});\n`;
+};
+
+// ─── OLED DISPLAY ───────────────────────────────────────────────────────────
+
+javascriptGenerator.forBlock['arduino_oled_init'] = function (block) {
+  const size = (block.getFieldValue('SIZE') as string) || '128x64';
+  const [w, h] = size === '128x32' ? [128, 32] : [128, 64];
+  return `await api.oledInit(${w}, ${h});\n`;
+};
+
+javascriptGenerator.forBlock['arduino_oled_print_at'] = function (block, generator) {
+  const text = generator.valueToCode(block, 'TEXT', Order.NONE) || '""';
+  const x = generator.valueToCode(block, 'X', Order.NONE) || '0';
+  const y = generator.valueToCode(block, 'Y', Order.NONE) || '0';
+  const size = Number(block.getFieldValue('SIZE') || '1');
+  return `await api.oledPrintAt(${text}, ${x}, ${y}, ${size});\n`;
+};
+
+javascriptGenerator.forBlock['arduino_oled_draw_rect'] = function (block, generator) {
+  const fill = block.getFieldValue('MODE') === 'FILL';
+  const x = generator.valueToCode(block, 'X', Order.NONE) || '0';
+  const y = generator.valueToCode(block, 'Y', Order.NONE) || '0';
+  const w = generator.valueToCode(block, 'W', Order.NONE) || '10';
+  const h = generator.valueToCode(block, 'H', Order.NONE) || '10';
+  return `await api.oledRect(${x}, ${y}, ${w}, ${h}, ${fill ? 'true' : 'false'});\n`;
+};
+
+javascriptGenerator.forBlock['arduino_oled_draw_circle'] = function (block, generator) {
+  const fill = block.getFieldValue('MODE') === 'FILL';
+  const x = generator.valueToCode(block, 'X', Order.NONE) || '64';
+  const y = generator.valueToCode(block, 'Y', Order.NONE) || '32';
+  const r = generator.valueToCode(block, 'R', Order.NONE) || '10';
+  return `await api.oledCircle(${x}, ${y}, ${r}, ${fill ? 'true' : 'false'});\n`;
+};
+
+javascriptGenerator.forBlock['arduino_oled_clear'] = function () {
+  return 'await api.oledClear();\n';
+};
+
+javascriptGenerator.forBlock['arduino_oled_invert'] = function (block) {
+  const on = block.getFieldValue('STATE') !== 'OFF';
+  return `await api.oledInvert(${on ? 'true' : 'false'});\n`;
+};
+
+// ─── ESP32-CAM ──────────────────────────────────────────────────────────────
+
+const CAM_FRAME_DIM: Record<string, string> = {
+  FRAMESIZE_QVGA: '320x240',
+  FRAMESIZE_VGA: '640x480',
+  FRAMESIZE_SVGA: '800x600',
+  FRAMESIZE_HD: '1280x720',
+};
+
+javascriptGenerator.forBlock['arduino_cam_init'] = function (block) {
+  const rawSize = (block.getFieldValue('SIZE') as string) || 'FRAMESIZE_QVGA';
+  const dim = CAM_FRAME_DIM[rawSize] ?? '320x240';
+  const quality = Number(block.getFieldValue('QUALITY') ?? 12);
+  return `await api.camInit(${JSON.stringify(dim)}, ${quality});\n`;
+};
+
+javascriptGenerator.forBlock['arduino_cam_capture'] = function () {
+  return ['(await api.camCaptureBytes())', Order.FUNCTION_CALL];
+};
+
+javascriptGenerator.forBlock['arduino_cam_flash'] = function (block) {
+  const on = block.getFieldValue('STATE') !== 'OFF' && block.getFieldValue('STATE') !== 'LOW';
+  return `await api.camFlash(${on ? 'true' : 'false'});\n`;
+};
+
+javascriptGenerator.forBlock['arduino_cam_deinit'] = function () {
+  return 'await api.camDeinit();\n';
+};
+
 javascriptGenerator.forBlock['arduino_analog_read'] = function (block) {
   const pin = block.getFieldValue('PIN') as string;
   return [`(await api.analogRead(${JSON.stringify(pin)}))`, Order.FUNCTION_CALL];

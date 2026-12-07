@@ -1,16 +1,17 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { useUIStore } from '../../stores/ui.store';
-import { CheckCircle2, AlertCircle, Info, XCircle } from 'lucide-react';
+import { CheckCircle2, AlertCircle, Info, XCircle, X } from 'lucide-react';
 
 export const EditorToast = () => {
-  const toasts = useUIStore((s: any) => s.toasts);
+  const toasts = useUIStore((s) => s.toasts);
+  const removeToast = useUIStore((s) => s.removeToast);
 
   return (
     // Phones: toasts span the screen (a 280px toast at right-4 hung off a 320px
     // screen). From sm up: a stack in the top-right corner.
     <div className="fixed top-20 inset-x-0 sm:left-auto sm:right-4 z-[100] flex flex-col sm:items-end gap-3 pointer-events-none p-3 sm:p-4">
       <AnimatePresence>
-        {toasts.map((t: any) => {
+        {toasts.map((t) => {
           let Icon = Info;
           let color = 'text-primary-500';
           let border = 'border-slate-100 dark:border-dark-border';
@@ -49,6 +50,14 @@ export const EditorToast = () => {
                   </span>
                 )}
               </div>
+              <button
+                type="button"
+                onClick={() => removeToast(t.id)}
+                aria-label="Dismiss notification"
+                className="p-1 -m-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </motion.div>
           );
         })}

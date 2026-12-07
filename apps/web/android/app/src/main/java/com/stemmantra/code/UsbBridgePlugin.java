@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.PackageManager;
 import android.hardware.usb.UsbConfiguration;
 import android.hardware.usb.UsbConstants;
 import android.hardware.usb.UsbDevice;
@@ -14,6 +15,7 @@ import android.hardware.usb.UsbEndpoint;
 import android.hardware.usb.UsbInterface;
 import android.hardware.usb.UsbManager;
 import android.os.Build;
+import android.text.TextUtils;
 import android.util.Base64;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.IntentCompat;
@@ -92,6 +94,12 @@ public class UsbBridgePlugin extends Plugin {
                 UsbDevice device = IntentCompat.getParcelableExtra(intent, UsbManager.EXTRA_DEVICE, UsbDevice.class);
                 if (device == null) return;
                 String id = device.getDeviceName();
+                if (pendingDevice != null && id.equals(pendingDevice.getDeviceName()) && pendingPermission != null) {
+                    PluginCall call = pendingPermission;
+                    pendingPermission = null;
+                    pendingDevice = null;
+                    call.reject("The board was unplugged.", "NetworkError");
+                }
                 closeQuietly(id);
                 JSObject event = new JSObject();
                 event.put("id", id);
@@ -106,7 +114,9 @@ public class UsbBridgePlugin extends Plugin {
         IntentFilter filter = new IntentFilter();
         filter.addAction(ACTION_PERMISSION);
         filter.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);
-        ContextCompat.registerReceiver(getContext(), receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED);
+        // System broadcasts (USB_DEVICE_DETACHED) and system-delivered PendingIntents
+        // require RECEIVER_EXPORTED when targeting Android 13+ (API 33+).
+        ContextCompat.registerReceiver(getContext(), receiver, filter, ContextCompat.RECEIVER_EXPORTED);
     }
 
     @Override
@@ -124,6 +134,10 @@ public class UsbBridgePlugin extends Plugin {
 
     @PluginMethod
     public void requestDevice(PluginCall call) {
+        if (usb == null) {
+            call.reject("This phone does not support USB Host mode.", "NoDevice");
+            return;
+        }
         List<Integer> vendorIds = new ArrayList<>();
         JSArray ids = call.getArray("vendorIds", new JSArray());
         for (int i = 0; i < ids.length(); i++) {
@@ -133,13 +147,33 @@ public class UsbBridgePlugin extends Plugin {
                 // skip
             }
         }
+        Map<String, UsbDevice> allDevices = usb.getDeviceList();
+        if (allDevices.isEmpty()) {
+            boolean hasUsbHost = getContext().getPackageManager().hasSystemFeature(PackageManager.FEATURE_USB_HOST);
+            if (!hasUsbHost) {
+                call.reject(
+                    "This phone does not support USB OTG (USB Host). Use another Android phone or a computer.",
+                    "NoDevice"
+                );
+                return;
+            }
+            call.reject(
+                "No USB board detected. On Oppo, Realme, OnePlus or Vivo phones, turn ON 'OTG connection' in Phone Settings first, and use a USB OTG adapter with a data cable (not charge-only or direct C-to-C).",
+                "NoDevice"
+            );
+            return;
+        }
         List<UsbDevice> found = new ArrayList<>();
-        for (UsbDevice d : usb.getDeviceList().values()) {
-            if (vendorIds.isEmpty() || vendorIds.contains(d.getVendorId())) found.add(d);
+        for (UsbDevice d : allDevices.values()) {
+            if (vendorIds.isEmpty() || vendorIds.contains(d.getVendorId()) || hasCdcCommInterface(d)) {
+                found.add(d);
+            }
         }
         if (found.isEmpty()) {
+            List<String> seen = new ArrayList<>();
+            for (UsbDevice d : allDevices.values()) seen.add(label(d));
             call.reject(
-                "No board found. Plug your board into the phone with a USB OTG cable or adapter, then tap Connect again.",
+                "USB device found (" + TextUtils.join(", ", seen) + "), but it is not a supported Arduino or ESP USB-serial chip.",
                 "NoDevice"
             );
             return;
@@ -168,9 +202,32 @@ public class UsbBridgePlugin extends Plugin {
         pendingPermission = call;
         pendingDevice = device;
         Intent intent = new Intent(ACTION_PERMISSION).setPackage(getContext().getPackageName());
-        // The system adds EXTRA_PERMISSION_GRANTED, so the intent must be mutable.
-        int flags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? PendingIntent.FLAG_MUTABLE : 0;
+        // The system adds EXTRA_PERMISSION_GRANTED, so the PendingIntent must be mutable.
+        // Android 14+ (API 34+) also requires FLAG_ALLOW_UNSAFE_IMPLICIT_INTENT for implicit mutable intents.
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            flags |= PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_ALLOW_UNSAFE_IMPLICIT_INTENT;
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            flags |= PendingIntent.FLAG_MUTABLE;
+        }
         usb.requestPermission(device, PendingIntent.getBroadcast(getContext(), 0, intent, flags));
+    }
+
+    private static boolean hasCdcCommInterface(UsbDevice d) {
+        for (int c = 0; c < d.getConfigurationCount(); c++) {
+            UsbConfiguration cfg = d.getConfiguration(c);
+            for (int i = 0; i < cfg.getInterfaceCount(); i++) {
+                if (cfg.getInterface(i).getInterfaceClass() == UsbConstants.USB_CLASS_COMM) {
+                    return true;
+                }
+            }
+        }
+        for (int i = 0; i < d.getInterfaceCount(); i++) {
+            if (d.getInterface(i).getInterfaceClass() == UsbConstants.USB_CLASS_COMM) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String label(UsbDevice d) {
@@ -329,11 +386,15 @@ public class UsbBridgePlugin extends Plugin {
     }
 
     private static UsbInterface findInterface(UsbDevice device, int number) {
+        UsbInterface fallback = null;
         for (int i = 0; i < device.getInterfaceCount(); i++) {
             UsbInterface iface = device.getInterface(i);
-            if (iface.getId() == number && iface.getAlternateSetting() == 0) return iface;
+            if (iface.getId() == number) {
+                if (iface.getAlternateSetting() == 0) return iface;
+                if (fallback == null) fallback = iface;
+            }
         }
-        return null;
+        return fallback;
     }
 
     // ── Transfers ────────────────────────────────────────────────────────────

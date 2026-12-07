@@ -13,6 +13,9 @@ import { getBoardDefinition } from '../../lib/boards';
 const COLOR_STRUCTURE = '#1565C0'; // Dark blue  — program structure
 const COLOR_DIGITAL = '#2E7D32'; // Dark green — digital I/O
 const COLOR_ANALOG = '#E65100'; // Deep orange — analog I/O
+const COLOR_LCD = '#00838F'; // Deep cyan — I2C LCD display
+const COLOR_OLED = '#0277BD'; // Ocean blue — I2C OLED display
+const COLOR_CAM = '#4527A0'; // Deep indigo — ESP32-CAM camera module
 const COLOR_CONTROL = '#6A1B9A'; // Purple — timing & control
 const COLOR_SERIAL = '#B71C1C'; // Dark red — serial comms
 
@@ -254,6 +257,315 @@ Blockly.Blocks['arduino_servo_release'] = {
       'Lets the servo go loose: it stops holding its angle and stops buzzing. ' +
         'Turning it again picks it back up.',
     );
+  },
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// LCD DISPLAY BLOCKS (I2C — LiquidCrystal_I2C)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Configure I2C address and dimensions for an I2C LCD display. */
+Blockly.Blocks['arduino_lcd_init'] = {
+  init(this: Blockly.Block): void {
+    this.appendDummyInput()
+      .appendField('setup I2C LCD at')
+      .appendField(
+        new Blockly.FieldDropdown([
+          ['0x27', '0x27'],
+          ['0x3F', '0x3F'],
+        ]),
+        'ADDR',
+      )
+      .appendField('size')
+      .appendField(
+        new Blockly.FieldDropdown([
+          ['16x2', '16x2'],
+          ['20x4', '20x4'],
+        ]),
+        'SIZE',
+      );
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour(COLOR_LCD);
+    this.setTooltip(
+      'Initializes the I2C LCD and turns on its backlight. Place in setup() ' +
+        '(wires: GND→GND, VCC→5V, SDA→A4/21, SCL→A5/22).',
+    );
+  },
+};
+
+/** Set cursor position and print text/number onto the LCD in one block. */
+Blockly.Blocks['arduino_lcd_print_at'] = {
+  init(this: Blockly.Block): void {
+    this.appendValueInput('TEXT').setCheck(null).appendField('LCD print');
+    this.appendValueInput('COL').setCheck('Number').appendField('at col');
+    this.appendValueInput('ROW').setCheck('Number').appendField('row');
+    this.setInputsInline(true);
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour(COLOR_LCD);
+    this.setTooltip('Moves the LCD cursor to (col, row) and prints text or numbers.');
+  },
+};
+
+/** Move the LCD cursor to (col, row). */
+Blockly.Blocks['arduino_lcd_set_cursor'] = {
+  init(this: Blockly.Block): void {
+    this.appendValueInput('COL').setCheck('Number').appendField('LCD set cursor col');
+    this.appendValueInput('ROW').setCheck('Number').appendField('row');
+    this.setInputsInline(true);
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour(COLOR_LCD);
+    this.setTooltip('Moves the LCD cursor to column (0–15) and row (0–1).');
+  },
+};
+
+/** Print text or a number at the current LCD cursor position. */
+Blockly.Blocks['arduino_lcd_print'] = {
+  init(this: Blockly.Block): void {
+    this.appendValueInput('TEXT').setCheck(null).appendField('LCD print');
+    this.setInputsInline(true);
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour(COLOR_LCD);
+    this.setTooltip('Prints text or a number at the current LCD cursor position.');
+  },
+};
+
+/** Clear everything currently shown on the LCD. */
+Blockly.Blocks['arduino_lcd_clear'] = {
+  init(this: Blockly.Block): void {
+    this.appendDummyInput().appendField('LCD clear');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour(COLOR_LCD);
+    this.setTooltip('Clears all text from the LCD screen and resets the cursor to (0, 0).');
+  },
+};
+
+/** Turn the LCD backlight on or off. */
+Blockly.Blocks['arduino_lcd_backlight'] = {
+  init(this: Blockly.Block): void {
+    this.appendDummyInput()
+      .appendField('LCD backlight')
+      .appendField(
+        new Blockly.FieldDropdown([
+          ['ON', 'ON'],
+          ['OFF', 'OFF'],
+        ]),
+        'STATE',
+      );
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour(COLOR_LCD);
+    this.setTooltip('Turns the LCD backlight on or off.');
+  },
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// OLED DISPLAY BLOCKS (I2C — Adafruit SSD1306)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Configure I2C address and pixel size for an SSD1306 OLED display. */
+Blockly.Blocks['arduino_oled_init'] = {
+  init(this: Blockly.Block): void {
+    this.appendDummyInput()
+      .appendField('setup I2C OLED at')
+      .appendField(
+        new Blockly.FieldDropdown([
+          ['0x3C', '0x3C'],
+          ['0x3D', '0x3D'],
+        ]),
+        'ADDR',
+      )
+      .appendField('size')
+      .appendField(
+        new Blockly.FieldDropdown([
+          ['128x64', '128x64'],
+          ['128x32', '128x32'],
+        ]),
+        'SIZE',
+      );
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour(COLOR_OLED);
+    this.setTooltip(
+      'Initializes the SSD1306 I2C OLED screen. Place in setup() ' +
+        '(wires: GND→GND, VCC→3.3V/5V, SDA→A4/21, SCL→A5/22).',
+    );
+  },
+};
+
+/** Print text or a number at (x, y) on the OLED and update the screen. */
+Blockly.Blocks['arduino_oled_print_at'] = {
+  init(this: Blockly.Block): void {
+    this.appendValueInput('TEXT').setCheck(null).appendField('OLED print');
+    this.appendValueInput('X').setCheck('Number').appendField('at x');
+    this.appendValueInput('Y').setCheck('Number').appendField('y');
+    this.appendDummyInput()
+      .appendField('size')
+      .appendField(
+        new Blockly.FieldDropdown([
+          ['1', '1'],
+          ['2', '2'],
+          ['3', '3'],
+        ]),
+        'SIZE',
+      );
+    this.setInputsInline(true);
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour(COLOR_OLED);
+    this.setTooltip('Prints text or a number at pixel (x, y) and refreshes the OLED.');
+  },
+};
+
+/** Draw an outlined or filled rectangle on the OLED and update the screen. */
+Blockly.Blocks['arduino_oled_draw_rect'] = {
+  init(this: Blockly.Block): void {
+    this.appendDummyInput()
+      .appendField('OLED')
+      .appendField(
+        new Blockly.FieldDropdown([
+          ['outline', 'OUTLINE'],
+          ['fill', 'FILL'],
+        ]),
+        'MODE',
+      )
+      .appendField('rect');
+    this.appendValueInput('X').setCheck('Number').appendField('x');
+    this.appendValueInput('Y').setCheck('Number').appendField('y');
+    this.appendValueInput('W').setCheck('Number').appendField('w');
+    this.appendValueInput('H').setCheck('Number').appendField('h');
+    this.setInputsInline(true);
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour(COLOR_OLED);
+    this.setTooltip('Draws a rectangle on the OLED screen and refreshes it.');
+  },
+};
+
+/** Draw an outlined or filled circle on the OLED and update the screen. */
+Blockly.Blocks['arduino_oled_draw_circle'] = {
+  init(this: Blockly.Block): void {
+    this.appendDummyInput()
+      .appendField('OLED')
+      .appendField(
+        new Blockly.FieldDropdown([
+          ['outline', 'OUTLINE'],
+          ['fill', 'FILL'],
+        ]),
+        'MODE',
+      )
+      .appendField('circle');
+    this.appendValueInput('X').setCheck('Number').appendField('x');
+    this.appendValueInput('Y').setCheck('Number').appendField('y');
+    this.appendValueInput('R').setCheck('Number').appendField('r');
+    this.setInputsInline(true);
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour(COLOR_OLED);
+    this.setTooltip('Draws a circle on the OLED screen and refreshes it.');
+  },
+};
+
+/** Clear the OLED screen. */
+Blockly.Blocks['arduino_oled_clear'] = {
+  init(this: Blockly.Block): void {
+    this.appendDummyInput().appendField('OLED clear');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour(COLOR_OLED);
+    this.setTooltip('Clears all pixels from the OLED screen.');
+  },
+};
+
+/** Invert OLED colors (black-on-white vs white-on-black). */
+Blockly.Blocks['arduino_oled_invert'] = {
+  init(this: Blockly.Block): void {
+    this.appendDummyInput()
+      .appendField('OLED invert')
+      .appendField(
+        new Blockly.FieldDropdown([
+          ['ON', 'ON'],
+          ['OFF', 'OFF'],
+        ]),
+        'STATE',
+      );
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour(COLOR_OLED);
+    this.setTooltip('Inverts the OLED display colors (white background vs black background).');
+  },
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ESP32-CAM BLOCKS (AI-Thinker esp_camera.h)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Initialize ESP32-CAM with AI-Thinker pinout, frame size, and JPEG quality. */
+Blockly.Blocks['arduino_cam_init'] = {
+  init(this: Blockly.Block): void {
+    this.appendDummyInput()
+      .appendField('setup ESP32-CAM size')
+      .appendField(
+        new Blockly.FieldDropdown([
+          ['QVGA (320×240)', 'FRAMESIZE_QVGA'],
+          ['VGA (640×480)', 'FRAMESIZE_VGA'],
+          ['SVGA (800×600)', 'FRAMESIZE_SVGA'],
+          ['HD (1280×720)', 'FRAMESIZE_HD'],
+        ]),
+        'SIZE',
+      )
+      .appendField('quality')
+      .appendField(new Blockly.FieldNumber(12, 4, 63, 1), 'QUALITY');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour(COLOR_CAM);
+    this.setTooltip('Initializes the AI-Thinker ESP32-CAM camera sensor (place in setup()).');
+  },
+};
+
+/** Capture a JPEG photo frame and return its byte size (0 on failure). */
+Blockly.Blocks['arduino_cam_capture'] = {
+  init(this: Blockly.Block): void {
+    this.appendDummyInput().appendField('camera capture photo size (bytes)');
+    this.setOutput(true, 'Number');
+    this.setColour(COLOR_CAM);
+    this.setTooltip(
+      'Captures a JPEG frame from ESP32-CAM, returns the buffer size in bytes, and releases the buffer.',
+    );
+  },
+};
+
+/** Control the onboard ESP32-CAM flash LED (GPIO 4). */
+Blockly.Blocks['arduino_cam_flash'] = {
+  init(this: Blockly.Block): void {
+    this.appendDummyInput()
+      .appendField('camera flash LED')
+      .appendField(
+        new Blockly.FieldDropdown([
+          ['ON', 'HIGH'],
+          ['OFF', 'LOW'],
+        ]),
+        'STATE',
+      );
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour(COLOR_CAM);
+    this.setTooltip('Turns the ESP32-CAM onboard white flash LED (GPIO 4) ON or OFF.');
+  },
+};
+
+/** Deinitialize ESP32-CAM camera to save power. */
+Blockly.Blocks['arduino_cam_deinit'] = {
+  init(this: Blockly.Block): void {
+    this.appendDummyInput().appendField('camera stop');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour(COLOR_CAM);
+    this.setTooltip('Stops the ESP32-CAM camera driver to save power or re-configure.');
   },
 };
 

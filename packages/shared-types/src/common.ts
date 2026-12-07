@@ -46,7 +46,8 @@ export type KnownBoardTarget =
   | 'esp8266:esp8266:nodemcuv2'
   | 'esp32:esp32:esp32'
   | 'esp32:esp32:esp32s3'
-  | 'esp32:esp32:esp32c3';
+  | 'esp32:esp32:esp32c3'
+  | 'esp32:esp32:esp32cam';
 
 /** Allows known board targets while leaving room for future boards. */
 export type BoardTarget = KnownBoardTarget | (string & {});

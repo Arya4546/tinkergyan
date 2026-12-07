@@ -344,6 +344,7 @@ export default function Editor() {
   // first one on the same port. A ref guard is synchronous, so it closes
   // that window; the button's disabled={isFlashing} stays as the visible cue.
   const isUploadingRef = useRef(false);
+  const isConnectingRef = useRef(false);
   const [flashProgress, setFlashProgress] = useState(0);
   const [flashMessage, setFlashMessage] = useState('');
   const [showSerialMonitor, setShowSerialMonitor] = useState(false);
@@ -938,6 +939,7 @@ export default function Editor() {
   }, [togglePublic, addToast]);
 
   const handleConnectHardware = async () => {
+    if (isConnectingRef.current) return;
     if (!isHardwareSupported()) {
       addToast({
         type: 'info',
@@ -947,6 +949,7 @@ export default function Editor() {
       return;
     }
 
+    isConnectingRef.current = true;
     try {
       if (hardwarePort) {
         try {
@@ -993,6 +996,8 @@ export default function Editor() {
         title: "Couldn't connect",
         message: err.message || 'Check the USB cable and try again.',
       });
+    } finally {
+      isConnectingRef.current = false;
     }
   };
 
@@ -1065,15 +1070,22 @@ export default function Editor() {
           return;
         }
 
-        if (fqbn !== board) {
-          setBoard(fqbn);
-          addToast({
-            type: 'info',
-            title: `Detected ${chipName}`,
-            message: `This project was set to ${boardLabel}, but a ${chipName} is connected — switched automatically so the upload matches your hardware.`,
-          });
+        // ESP32-CAM shares the ESP32 chip ID so esptool reports "ESP32".
+        // Preserve the user's ESP32-CAM board selection so compile flags
+        // (and AI-Thinker pinout / PSRAM config) stay targeted for ESP32-CAM.
+        if (fqbn === 'esp32:esp32:esp32' && board === 'esp32:esp32:esp32cam') {
+          compileBoard = board;
+        } else {
+          if (fqbn !== board) {
+            setBoard(fqbn);
+            addToast({
+              type: 'info',
+              title: `Detected ${chipName}`,
+              message: `This project was set to ${boardLabel}, but a ${chipName} is connected — switched automatically so the upload matches your hardware.`,
+            });
+          }
+          compileBoard = fqbn;
         }
-        compileBoard = fqbn;
       }
 
       // Step 1: Compile for firmware (uses arduino-cli on server)
