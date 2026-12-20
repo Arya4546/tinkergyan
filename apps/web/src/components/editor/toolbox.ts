@@ -259,7 +259,21 @@ export function getToolbox(engineMode: 'hardware' | 'software' | 'python', board
         { kind: 'block', type: 'arduino_pin_mode' },
         { kind: 'block', type: 'arduino_digital_write' },
         { kind: 'block', type: 'arduino_digital_read' },
-        { kind: 'block', type: 'arduino_pulse_in' },
+        // Plug-in digitalWrite: "pin 13 = digitalRead(8)", a variable, HIGH/LOW…
+        {
+          kind: 'block',
+          type: 'arduino_digital_write_value',
+          inputs: {
+            VALUE: { block: { type: 'arduino_digital_read' } },
+          },
+        },
+        { kind: 'block', type: 'arduino_high_low' },
+        {
+          kind: 'block',
+          type: 'arduino_pulse_in',
+          inputs: { PIN: { shadow: { type: 'math_number', fields: { NUM: 2 } } } },
+        },
+        { kind: 'block', type: 'arduino_ultrasonic_cm' },
       ],
     },
     {
@@ -673,13 +687,57 @@ export function getToolbox(engineMode: 'hardware' | 'software' | 'python', board
     };
   }
 
-  return {
-    kind: 'categoryToolbox',
-    contents:
-      engineMode === 'software'
-        ? [...scratchCategories, ...sharedCategories, ...aiCategory]
-        : [...hardwareCategories, ...sharedCategories, ...aiCategory],
+  if (engineMode === 'software') {
+    return {
+      kind: 'categoryToolbox',
+      contents: [...scratchCategories, ...sharedCategories, ...aiCategory],
+    };
+  }
+
+  // Arduino C++ only: a typed C++ expression ("duration * 0.0343 / 2",
+  // "distance < 10") in Logic and Math. Its code is C++, so the Scratch and
+  // Python toolboxes don't get it. (The typed "int / float … variable" block is
+  // added to Variables by BlocklyWorkspace's VARIABLE flyout.)
+  const expression = { kind: 'block', type: 'arduino_expression' };
+  // ESP32-CAM is a board (an ESP32 with a camera built in): its camera blocks
+  // only work there, so other boards don't list them.
+  const boardCategories =
+    board === 'esp32:esp32:esp32cam'
+      ? hardwareCategories
+      : hardwareCategories.filter((c) => c.name !== '📷 ESP32-CAM');
+  const hardwareShared = sharedCategories.map((c) =>
+    c.name === '🔀 Logic' || c.name === '🔢 Math'
+      ? { ...c, contents: [...(c.contents ?? []), expression] }
+      : c,
+  );
+  // Most-used first: the program block, then the basics every sketch needs
+  // (logic, loops, maths, variables, timing, pins), then the add-on parts.
+  const ORDER = [
+    '🧩 Program',
+    '🔀 Logic',
+    '🔁 Loops',
+    '🔢 Math',
+    '📦 Variables',
+    '⏱ Timing',
+    '⚡ Digital Pins',
+    '🌊 Analog & PWM',
+    '📡 Serial Monitor',
+    '💬 Text',
+    '🛠 My Blocks',
+    '⚙️ Servo Motor',
+    '📺 LCD Display',
+    '🖥 OLED Display',
+    '📷 ESP32-CAM',
+    '🤖 My AI Model',
+  ];
+  const rank = (name: string) => {
+    const i = ORDER.indexOf(name);
+    return i === -1 ? ORDER.length : i; // anything new goes last, not lost
   };
+  const contents = [...boardCategories, ...hardwareShared, ...aiCategory].sort(
+    (a, b) => rank(a.name) - rank(b.name),
+  );
+  return { kind: 'categoryToolbox', contents };
 }
 
 /**

@@ -50,6 +50,9 @@ arduinoGenerator.addReservedWords(RESERVED_WORDS);
   this.oledInitialized_ = false;
   this.camUsed_ = false;
   this.camInitialized_ = false;
+  // Types chosen on "int/long/float… variable = value" blocks; finish() makes
+  // the declarations use them, whatever order the blocks were generated in.
+  this.declaredTypes_ = Object.create(null);
 
   if (!this.nameDB_) {
     this.nameDB_ = new Names(this.RESERVED_WORDS_ || '');
@@ -133,6 +136,11 @@ export function detectServoObjects(code: string, definitions?: Record<string, st
   // Ensure auto-injected helper definitions exist before collecting varDecls
   if (this.camUsed_ && !this.camInitialized_ && !this.definitions_['cam_init_helper']) {
     this.definitions_['cam_init_helper'] = CAM_INIT_HELPER;
+  }
+
+  // A type the student picked on a declare block beats any guess.
+  for (const [name, type] of Object.entries(this.declaredTypes_ as Record<string, string>)) {
+    this.definitions_[`var_${name}`] = `${type} ${name} = ${defaultValueFor(type)};`;
   }
 
   // Collect variable declarations stored by variables_set blocks
@@ -362,6 +370,41 @@ arduinoGenerator.forBlock['arduino_pulse_in'] = function (block, generator) {
   const pin = generator.valueToCode(block, 'PIN', Order.NONE) || '0';
   const state = block.getFieldValue('STATE') as string;
   return [`pulseIn(${pin}, ${state})`, Order.ATOMIC] as [string, Order];
+};
+
+arduinoGenerator.forBlock['arduino_digital_write_value'] = function (block, generator) {
+  const pin = block.getFieldValue('PIN') as string;
+  const value = generator.valueToCode(block, 'VALUE', Order.NONE) || 'LOW';
+  return `digitalWrite(${pin}, ${value});\n`;
+};
+
+arduinoGenerator.forBlock['arduino_high_low'] = function (block) {
+  return [block.getFieldValue('VALUE') === 'LOW' ? 'LOW' : 'HIGH', Order.ATOMIC] as [string, Order];
+};
+
+/**
+ * HC-SR04 distance without the NewPing library: a 10 µs trigger pulse, then
+ * the echo time. Sound travels 0.0343 cm/µs and goes there and back, so
+ * cm = µs * 0.0343 / 2. The 30 ms timeout (about 5 m) keeps loop() from
+ * stalling for a whole second when nothing echoes; that reads 0, like NewPing.
+ */
+const ULTRASONIC_HELPER = `long readUltrasonicCM(int trigPin, int echoPin) {
+  pinMode(trigPin, OUTPUT);
+  pinMode(echoPin, INPUT);
+  digitalWrite(trigPin, LOW);
+  delayMicroseconds(2);
+  digitalWrite(trigPin, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(trigPin, LOW);
+  unsigned long duration = pulseIn(echoPin, HIGH, 30000UL);
+  return (long)(duration * 0.0343 / 2 + 0.5); // nearest cm
+}`;
+
+arduinoGenerator.forBlock['arduino_ultrasonic_cm'] = function (block, generator) {
+  (generator as any).definitions_['ultrasonic_helper'] = ULTRASONIC_HELPER;
+  const trig = block.getFieldValue('TRIG') as string;
+  const echo = block.getFieldValue('ECHO') as string;
+  return [`readUltrasonicCM(${trig}, ${echo})`, Order.ATOMIC] as [string, Order];
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -983,6 +1026,74 @@ arduinoGenerator.forBlock['math_single'] = function (block, generator) {
 // All variables are declared as `int` for beginner-friendliness on Arduino.
 // ─────────────────────────────────────────────────────────────────────────────
 
+const VAR_TYPES = new Set(['int', 'long', 'float', 'bool', 'String']);
+/** How "wide" a guessed type is; a variable only ever widens. */
+const TYPE_RANK: Record<string, number> = { int: 0, long: 1, float: 2, String: 3 };
+
+function defaultValueFor(type: string): string {
+  if (type === 'String') return '""';
+  if (type === 'float') return '0.0';
+  if (type === 'bool') return 'false';
+  return '0';
+}
+
+/**
+ * The type a value needs, so the student doesn't have to know C++ types:
+ * - text → String
+ * - a decimal number or a division anywhere inside → float
+ *   (distance = duration * 0.0343 / 2 must keep its decimals)
+ * - pulseIn / millis / ultrasonic anywhere inside → long: an Uno int stops at
+ *   32767, and millis passes that after 33 seconds
+ * - otherwise int
+ */
+function guessType(valueBlock: Block | null): string {
+  if (!valueBlock) return 'int';
+  if (['text', 'text_join', 'text_append'].includes(valueBlock.type)) return 'String';
+  let type = 'int';
+  const widen = (t: string) => {
+    if ((TYPE_RANK[t] ?? 0) > (TYPE_RANK[type] ?? 0)) type = t;
+  };
+  for (const b of valueBlock.getDescendants(false)) {
+    if (b.type === 'math_number' && String(b.getFieldValue('NUM') ?? '').includes('.')) {
+      widen('float');
+    } else if (
+      b.type === 'math_arithmetic' &&
+      ['DIVIDE', 'POWER'].includes(b.getFieldValue('OP'))
+    ) {
+      widen('float');
+    } else if (['arduino_pulse_in', 'arduino_millis', 'arduino_ultrasonic_cm'].includes(b.type)) {
+      widen('long');
+    } else if (b.type === 'arduino_expression') {
+      const expr = String(b.getFieldValue('EXPR') ?? '');
+      if (/\d\.\d|\//.test(expr)) widen('float');
+      else if (/\b(pulseIn|millis|micros|readUltrasonicCM)\s*\(/.test(expr)) widen('long');
+    }
+  }
+  return type;
+}
+
+/** "int / long / float … variable = value" */
+arduinoGenerator.forBlock['arduino_declare_var'] = function (block, generator) {
+  const name = generator.getVariableName(block.getFieldValue('VAR'));
+  const picked = block.getFieldValue('TYPE') as string;
+  const type = VAR_TYPES.has(picked) ? picked : 'int';
+  (generator as any).declaredTypes_[name] = type;
+  (generator as any).definitions_[`var_${name}`] = `${type} ${name} = ${defaultValueFor(type)};`;
+  const value = generator.valueToCode(block, 'VALUE', Order.ASSIGNMENT);
+  return value ? `${name} = ${value};\n` : '';
+};
+
+/**
+ * A C++ expression the student typed. Used as code, not text, and wrapped in
+ * brackets so "a + b" stays together inside a bigger expression.
+ */
+arduinoGenerator.forBlock['arduino_expression'] = function (block) {
+  const expr = String(block.getFieldValue('EXPR') ?? '')
+    .replace(/[;{}]/g, ' ')
+    .trim();
+  return [expr ? `(${expr})` : '0', Order.ATOMIC] as [string, Order];
+};
+
 arduinoGenerator.forBlock['variables_get'] = function (block, generator) {
   const rawName = block.getFieldValue('VAR');
   if (ARDUINO_CONSTANTS.has(rawName)) {
@@ -1010,17 +1121,7 @@ arduinoGenerator.forBlock['variables_set'] = function (block, generator) {
   const value = generator.valueToCode(block, 'VALUE', Order.ASSIGNMENT) || '0';
 
   // Smart type detection for variables
-  let type = 'int';
-  if (valueBlock) {
-    if (['text', 'text_join', 'text_append'].includes(valueBlock.type)) {
-      type = 'String';
-    } else if (valueBlock.type === 'math_number') {
-      const numVal = String(valueBlock.getFieldValue('NUM') || '0');
-      if (numVal.includes('.')) {
-        type = 'float';
-      }
-    }
-  }
+  let type = guessType(valueBlock);
 
   const isGlobalInit = (block as any).is_global_init === true;
 
@@ -1029,18 +1130,14 @@ arduinoGenerator.forBlock['variables_set'] = function (block, generator) {
     return '';
   }
 
-  // If already declared, keep/upgrade it
-  const currentDef = (generator as any).definitions_[`var_${name}`];
-  if (currentDef) {
-    if (currentDef.startsWith('String') || type === 'String') {
-      type = 'String';
-    } else if (currentDef.startsWith('float') || type === 'float') {
-      type = 'float';
-    }
+  // If already declared, keep/upgrade it (int → long → float → String)
+  const currentDef = (generator as any).definitions_[`var_${name}`] as string | undefined;
+  const currentType = currentDef?.split(' ')[0];
+  if (currentType && (TYPE_RANK[currentType] ?? -1) > (TYPE_RANK[type] ?? 0)) {
+    type = currentType;
   }
 
-  const defaultValue = type === 'String' ? '""' : type === 'float' ? '0.0' : '0';
-  (generator as any).definitions_[`var_${name}`] = `${type} ${name} = ${defaultValue};`;
+  (generator as any).definitions_[`var_${name}`] = `${type} ${name} = ${defaultValueFor(type)};`;
 
   return `${name} = ${value};\n`;
 };

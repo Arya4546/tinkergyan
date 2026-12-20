@@ -78,6 +78,7 @@ arduino-cli lib install "LiquidCrystal_I2C" || true
 arduino-cli lib install "Adafruit BusIO" || true
 arduino-cli lib install "Adafruit GFX Library" || true
 arduino-cli lib install "Adafruit SSD1306" || true
+arduino-cli lib install "NewPing" || true
 
 echo ""
 echo "══════════════════════════════════════════════════════════"

@@ -7,7 +7,7 @@
  * produces meaningful simulated Serial output.
  *
  * Coverage:
- *   - Digital I/O:  pinMode, digitalWrite, digitalRead
+ *   - Digital I/O:  pinMode, digitalWrite, digitalRead, pulseIn (fixed ~20 cm echo)
  *   - Analog I/O:   analogRead, analogWrite
  *   - Timing:       delay, delayMicroseconds, millis, micros
  *   - Serial:       Serial.begin, print, println, available, read
@@ -116,6 +116,14 @@ int digitalRead(int pin) {
   int val = (pin >= 0 && pin < 64) ? __pin_values[pin] : 0;
   std::cout << "[SIM] digitalRead(" << pin << ") -> " << val << std::endl;
   return val;
+}
+
+// Ultrasonic sensors (HC-SR04) time the echo with pulseIn. There is no sensor
+// here, so the echo always comes back after 1166 us: about 20 cm.
+unsigned long pulseIn(int pin, int state, unsigned long timeout = 1000000UL) {
+  (void)timeout;
+  std::cout << "[SIM] pulseIn(" << pin << ", " << (state ? "HIGH" : "LOW") << ") -> 1166" << std::endl;
+  return 1166UL;
 }
 
 int analogRead(int pin) {

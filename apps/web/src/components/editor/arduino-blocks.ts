@@ -143,7 +143,118 @@ Blockly.Blocks['arduino_pulse_in'] = {
       .appendField(')');
     this.setOutput(true, ['Number', 'String']);
     this.setColour(COLOR_DIGITAL);
-    this.setTooltip('Measure how long a pin stays HIGH or LOW, in microseconds.');
+    this.setTooltip(
+      'Measure how long a pin stays HIGH or LOW, in microseconds. Put the pin NUMBER in the slot (e.g. 2), not a digitalRead block.',
+    );
+  },
+};
+
+/**
+ * digitalWrite(pin, <value>) — the plug-in version of digitalWrite: takes a
+ * digitalRead, a variable, HIGH/LOW or any number (0 = LOW, anything else =
+ * HIGH), e.g. "LED on pin 13 = digitalRead(button on pin 8)".
+ */
+Blockly.Blocks['arduino_digital_write_value'] = {
+  init(this: Blockly.Block): void {
+    this.appendValueInput('VALUE')
+      .appendField('digitalWrite pin')
+      .appendField(new Blockly.FieldDropdown(getDigitalPins), 'PIN')
+      .appendField('value:');
+    this.setInputsInline(true);
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour(COLOR_DIGITAL);
+    this.setTooltip(
+      'Write a value to a digital pin. Plug in digitalRead, a variable, HIGH/LOW, or a number (0 = LOW, anything else = HIGH).',
+    );
+  },
+};
+
+/** HIGH / LOW as a value, to plug into sockets. */
+Blockly.Blocks['arduino_high_low'] = {
+  init(this: Blockly.Block): void {
+    this.appendDummyInput().appendField(
+      new Blockly.FieldDropdown([
+        ['HIGH', 'HIGH'],
+        ['LOW', 'LOW'],
+      ]),
+      'VALUE',
+    );
+    this.setOutput(true, ['Number', 'Boolean']);
+    this.setColour(COLOR_DIGITAL);
+    this.setTooltip('HIGH (1, on) or LOW (0, off).');
+  },
+};
+
+/**
+ * Distance from an HC-SR04 ultrasonic sensor in centimetres. Needs no library:
+ * the generator adds a small helper (trigger pulse + pulseIn) to the sketch.
+ */
+Blockly.Blocks['arduino_ultrasonic_cm'] = {
+  init(this: Blockly.Block): void {
+    this.appendDummyInput()
+      .appendField('📏 distance (cm)  trig')
+      .appendField(new Blockly.FieldDropdown(getDigitalPins), 'TRIG')
+      .appendField('echo')
+      .appendField(new Blockly.FieldDropdown(getDigitalPins), 'ECHO');
+    this.setOutput(true, 'Number');
+    this.setColour(COLOR_DIGITAL);
+    this.setTooltip(
+      'Distance in cm measured by an HC-SR04 ultrasonic sensor (about 2–400 cm). Reads 0 when nothing is in range.',
+    );
+  },
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// VARIABLES & CODE
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** C++ types students pick from, with a plain-words hint. */
+export const ARDUINO_VAR_TYPES: [string, string][] = [
+  ['int (whole number)', 'int'],
+  ['long (big whole number)', 'long'],
+  ['float (decimal number)', 'float'],
+  ['bool (true / false)', 'bool'],
+  ['String (text)', 'String'],
+];
+
+/**
+ * "int distance = <value>": a variable with a type the student chooses. The
+ * variable is declared once at the top of the sketch (so setup and loop both
+ * see it) and set to the value where the block sits. The ordinary Variables
+ * blocks (set / change / get) work on it too.
+ */
+Blockly.Blocks['arduino_declare_var'] = {
+  init(this: Blockly.Block): void {
+    this.appendValueInput('VALUE')
+      .appendField(new Blockly.FieldDropdown(ARDUINO_VAR_TYPES), 'TYPE')
+      .appendField(new Blockly.FieldVariable('value'), 'VAR')
+      .appendField('=');
+    this.setInputsInline(true);
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setStyle('variable_blocks');
+    this.setTooltip(
+      'Make a variable of this type and store a value in it. int: whole numbers up to 32767 on Uno. long: bigger whole numbers (use for pulseIn and millis). float: decimals like 17.5.',
+    );
+  },
+};
+
+/**
+ * A C++ expression typed as text, used as a value: variables, maths and
+ * comparisons, e.g. "duration * 0.0343 / 2" or "distance < 10 && distance > 0".
+ * Unlike a Text block it is NOT put in quotes.
+ */
+Blockly.Blocks['arduino_expression'] = {
+  init(this: Blockly.Block): void {
+    this.appendDummyInput()
+      .appendField('ƒ')
+      .appendField(new Blockly.FieldTextInput('distance < 10'), 'EXPR');
+    this.setOutput(true, null);
+    this.setStyle('logic_blocks');
+    this.setTooltip(
+      'Type a C++ expression with your variables, maths and comparisons, e.g. duration * 0.0343 / 2 or distance < 10. It is used as code, not as text.',
+    );
   },
 };
 

@@ -64,6 +64,60 @@ javascriptGenerator.forBlock['arduino_digital_read'] = function (block) {
   return [`(await api.digitalRead(${JSON.stringify(pin)}))`, Order.FUNCTION_CALL];
 };
 
+javascriptGenerator.forBlock['arduino_digital_write_value'] = function (block, generator) {
+  const pin = block.getFieldValue('PIN') as string;
+  const value = generator.valueToCode(block, 'VALUE', Order.NONE) || '0';
+  // Number(): a comparison gives true/false, which the engine reads as 1/0.
+  return `await api.digitalWrite(${JSON.stringify(pin)}, Number(${value}));\n`;
+};
+
+javascriptGenerator.forBlock['arduino_high_low'] = function (block) {
+  return [block.getFieldValue('VALUE') === 'LOW' ? '0' : '1', Order.ATOMIC];
+};
+
+// The simulator has no echo to time and no ultrasonic part: pulseIn reads 0
+// ("no echo") and the distance block a steady 25 cm, so sketches still run.
+javascriptGenerator.forBlock['arduino_pulse_in'] = function () {
+  return ['(await api.tick(), 0)', Order.ATOMIC];
+};
+
+javascriptGenerator.forBlock['arduino_ultrasonic_cm'] = function () {
+  return ['(await api.tick(), 25)', Order.ATOMIC];
+};
+
+// ─── VARIABLES & CODE ───────────────────────────────────────────────────────
+
+javascriptGenerator.forBlock['arduino_declare_var'] = function (block, generator) {
+  const name = generator.getVariableName(block.getFieldValue('VAR') as string);
+  const type = block.getFieldValue('TYPE') as string;
+  const fallback = type === 'String' ? '""' : type === 'bool' ? 'false' : '0';
+  const value = generator.valueToCode(block, 'VALUE', Order.ASSIGNMENT) || fallback;
+  // C++ int/long drop the decimals when storing; do the same here.
+  const stored = type === 'int' || type === 'long' ? `Math.trunc(Number(${value}))` : value;
+  return `${name} = ${stored};\n`;
+};
+
+/**
+ * The typed C++ expression, run as JavaScript. Plain maths and comparisons
+ * (duration * 0.0343 / 2, distance < 10 && distance > 0) mean the same in
+ * both; anything that isn't valid JavaScript simulates as 0 instead of
+ * breaking the whole program.
+ */
+javascriptGenerator.forBlock['arduino_expression'] = function (block) {
+  const expr = String(block.getFieldValue('EXPR') ?? '')
+    .replace(/[;{}]/g, ' ')
+    .trim();
+  if (!expr) return ['0', Order.ATOMIC];
+  try {
+    // Only checks the syntax; the function is never called.
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval
+    new Function(`return (${expr});`);
+  } catch {
+    return ['0', Order.ATOMIC];
+  }
+  return [`(${expr})`, Order.ATOMIC];
+};
+
 // ─── ANALOG I/O ─────────────────────────────────────────────────────────────
 
 javascriptGenerator.forBlock['arduino_analog_write'] = function (block, generator) {

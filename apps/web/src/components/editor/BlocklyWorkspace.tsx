@@ -419,6 +419,30 @@ export const BlocklyWorkspace = forwardRef<BlocklyWorkspaceHandle, BlocklyWorksp
             el.appendChild(value);
           }
         }
+        // Arduino C++: "int / long / float … <variable> = value" first, so
+        // students can choose the type (an Uno int stops at 32767).
+        if (engineModeRef.current === 'hardware') {
+          const declare = document.createElement('block');
+          declare.setAttribute('type', 'arduino_declare_var');
+          // Use the first existing variable, like Blockly's own set block, so
+          // dragging it out doesn't invent a variable called "value".
+          const setBlock = xmlList.find((el) => el.getAttribute?.('type') === 'variables_set');
+          const varField = setBlock?.querySelector(':scope > field[name="VAR"]');
+          if (varField) declare.appendChild(varField.cloneNode(true));
+          const value = document.createElement('value');
+          value.setAttribute('name', 'VALUE');
+          const shadow = document.createElement('shadow');
+          shadow.setAttribute('type', 'math_number');
+          const num = document.createElement('field');
+          num.setAttribute('name', 'NUM');
+          num.textContent = '0';
+          shadow.appendChild(num);
+          value.appendChild(shadow);
+          declare.appendChild(value);
+          // After the "Create variable" button.
+          const firstBlock = xmlList.findIndex((el) => el.tagName?.toLowerCase() === 'block');
+          xmlList.splice(firstBlock === -1 ? xmlList.length : firstBlock, 0, declare);
+        }
         return xmlList;
       });
 
@@ -527,9 +551,9 @@ export const BlocklyWorkspace = forwardRef<BlocklyWorkspaceHandle, BlocklyWorksp
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []); // Intentionally runs once — workspace lifecycle is managed internally
 
-    // Sync toolbox when engine mode changes, and for Python when the project
-    // moves between the browser and a board (board-only categories).
-    const toolboxBoard = engineMode === 'python' ? board : '';
+    // Sync toolbox when engine mode changes, and when the board changes:
+    // Python's board-only categories, and C++'s ESP32-CAM camera blocks.
+    const toolboxBoard = engineMode === 'software' ? '' : board;
     useEffect(() => {
       if (!workspaceRef.current) return;
       workspaceRef.current.updateToolbox(getToolbox(engineMode, toolboxBoard));

@@ -216,3 +216,12 @@ test('ESP32-CAM blocks round-trip through cppToBlocks cleanly', () => {
   const reconvertedCpp = xmlToCpp(xml);
   assert.equal(reconvertedCpp, originalCpp);
 });
+
+test('only the ESP32-CAM board lists the camera blocks', () => {
+  for (const board of ['arduino:avr:uno', 'esp8266:esp8266:nodemcuv2', 'esp32:esp32:esp32']) {
+    const names = getToolbox('hardware', board).contents.map((c) => c.name);
+    assert.ok(!names.includes('📷 ESP32-CAM'), board);
+  }
+  const cam = getToolbox('hardware', 'esp32:esp32:esp32cam').contents.map((c) => c.name);
+  assert.ok(cam.includes('📷 ESP32-CAM'));
+});
