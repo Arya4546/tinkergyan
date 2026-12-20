@@ -55,11 +55,11 @@ function runCpp(cpp) {
 
 test('LCD toolbox category exists and emits C++ for every board', () => {
   const tb = getToolbox('hardware', 'arduino:avr:uno');
-  const lcdCat = tb.contents.find((c) => c.name === '📺 LCD Display');
-  assert.ok(lcdCat, 'LCD Display category missing from hardware toolbox');
+  const lcdCat = tb.contents.find((c) => c.name === '📺 Display');
+  assert.ok(lcdCat, 'Display category missing from hardware toolbox');
   assert.equal(lcdCat.categorystyle, 'lcd_category');
 
-  const types = lcdCat.contents.map((b) => b.type);
+  const types = lcdCat.contents.map((b) => b.type).filter((t) => t?.startsWith('arduino_lcd_'));
   assert.deepEqual(types, [
     'arduino_lcd_init',
     'arduino_lcd_print_at',

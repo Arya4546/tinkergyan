@@ -320,9 +320,10 @@ export function getToolbox(engineMode: 'hardware' | 'software' | 'python', board
     },
     {
       kind: 'category',
-      name: '📺 LCD Display',
+      name: '📺 Display',
       categorystyle: 'lcd_category',
       contents: [
+        { kind: 'label', text: 'LCD (16×2)' },
         { kind: 'block', type: 'arduino_lcd_init' },
         {
           kind: 'block',
@@ -350,13 +351,8 @@ export function getToolbox(engineMode: 'hardware' | 'software' | 'python', board
         },
         { kind: 'block', type: 'arduino_lcd_clear' },
         { kind: 'block', type: 'arduino_lcd_backlight' },
-      ],
-    },
-    {
-      kind: 'category',
-      name: '🖥 OLED Display',
-      categorystyle: 'oled_category',
-      contents: [
+        { kind: 'sep', gap: '32' },
+        { kind: 'label', text: 'OLED (128×64)' },
         { kind: 'block', type: 'arduino_oled_init' },
         {
           kind: 'block',
@@ -723,12 +719,11 @@ export function getToolbox(engineMode: 'hardware' | 'software' | 'python', board
     '🌊 Analog & PWM',
     '📡 Serial Monitor',
     '💬 Text',
-    '🛠 My Blocks',
     '⚙️ Servo Motor',
-    '📺 LCD Display',
-    '🖥 OLED Display',
+    '📺 Display',
     '📷 ESP32-CAM',
     '🤖 My AI Model',
+    '🛠 My Blocks',
   ];
   const rank = (name: string) => {
     const i = ORDER.indexOf(name);

@@ -55,11 +55,11 @@ function runCpp(cpp) {
 
 test('OLED toolbox category exists and emits C++ for every board', () => {
   const tb = getToolbox('hardware', 'arduino:avr:uno');
-  const oledCat = tb.contents.find((c) => c.name === '🖥 OLED Display');
-  assert.ok(oledCat, 'OLED Display category missing from hardware toolbox');
-  assert.equal(oledCat.categorystyle, 'oled_category');
+  const oledCat = tb.contents.find((c) => c.name === '📺 Display');
+  assert.ok(oledCat, 'Display category missing from hardware toolbox');
+  assert.equal(oledCat.categorystyle, 'lcd_category');
 
-  const types = oledCat.contents.map((b) => b.type);
+  const types = oledCat.contents.map((b) => b.type).filter((t) => t?.startsWith('arduino_oled_'));
   assert.deepEqual(types, [
     'arduino_oled_init',
     'arduino_oled_print_at',
