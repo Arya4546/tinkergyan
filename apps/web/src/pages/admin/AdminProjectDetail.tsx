@@ -85,10 +85,14 @@ export default function AdminProjectDetail() {
     state.imageClasses.length +
       state.audioClasses.length +
       state.poseClasses.length +
+      state.handClasses.length +
       state.textClasses.length >
       0;
   const datasetTotal =
-    state.datasetBytes.image + state.datasetBytes.audio + state.datasetBytes.pose;
+    state.datasetBytes.image +
+    state.datasetBytes.audio +
+    state.datasetBytes.pose +
+    state.datasetBytes.hand;
 
   return (
     <>
@@ -167,6 +171,10 @@ export default function AdminProjectDetail() {
                 title={`Pose classes (${state.poseClasses.length})`}
                 names={state.poseClasses}
               />
+              <ClassChips
+                title={`Hand classes (${state.handClasses.length})`}
+                names={state.handClasses}
+              />
               {state.textClasses.map((c) => (
                 <div
                   key={c.name}
@@ -187,6 +195,7 @@ export default function AdminProjectDetail() {
               {state.imageClasses.length +
                 state.audioClasses.length +
                 state.poseClasses.length +
+                state.handClasses.length +
                 state.textClasses.length ===
                 0 && (
                 <p className="px-5 py-4 text-sm text-slate-500 dark:text-slate-400 border-t border-slate-100 dark:border-white/5">

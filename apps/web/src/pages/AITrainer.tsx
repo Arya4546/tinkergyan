@@ -35,12 +35,13 @@ import {
 import { aiEngine, type TrainingConfig, DEFAULT_TRAINING_CONFIG } from '../lib/ai-engine';
 import { audioTrainerEngine } from '../lib/audio-trainer-engine';
 import { poseTrainerEngine } from '../lib/pose-trainer-engine';
+import { handTrainerEngine } from '../lib/hand-trainer-engine';
 import { usePreferencesStore } from '../stores/preferences.store';
 import { useAIStore } from '../stores/ai.store';
 import { useEditorStore } from '../stores/editor.store';
 import { TextTrainerModal } from '../components/editor/TextTrainerModal';
 import { AudioTrainerTab } from '../components/editor/AudioTrainerTab';
-import { PoseTrainerTab } from '../components/editor/PoseTrainerTab';
+import { HandTrainerTab, PoseTrainerTab } from '../components/editor/PoseTrainerTab';
 import { TabularTrainerTab } from '../components/editor/TabularTrainerTab';
 import { CartoonRocket } from '../components/illustrations/CartoonRocket';
 import { RobotMascot } from '../components/illustrations/RobotMascot';
@@ -71,13 +72,14 @@ function captureThumbnail(source: HTMLVideoElement | HTMLImageElement, size = 24
   return canvas.toDataURL('image/jpeg', 0.85);
 }
 
-type TrainerTab = 'image' | 'text' | 'audio' | 'pose' | 'numbers';
+type TrainerTab = 'image' | 'text' | 'audio' | 'pose' | 'hand' | 'numbers';
 
 const ALL_TABS: Array<{ id: TrainerTab; label: string }> = [
   { id: 'image', label: 'Image' },
   { id: 'text', label: 'Text' },
   { id: 'audio', label: 'Audio' },
   { id: 'pose', label: 'Pose' },
+  { id: 'hand', label: 'Hand' },
   { id: 'numbers', label: 'Numbers' },
 ];
 
@@ -903,8 +905,10 @@ export default function AITrainer() {
       aiEngine.isInitialised ? aiEngine.getExampleCounts() : null,
       audioTrainerEngine.isInitialised ? audioTrainerEngine.getExampleCounts() : null,
       poseTrainerEngine.isInitialised ? poseTrainerEngine.getExampleCounts() : null,
+      handTrainerEngine.isInitialised ? handTrainerEngine.getExampleCounts() : null,
       ai.savedAudioClasses,
       ai.savedPoseClasses,
+      ai.savedHandClasses,
       ai.savedTextData,
     ]);
   }, [projectTitle, classes]);
@@ -952,6 +956,7 @@ export default function AITrainer() {
         classes: latest.savedImageClasses ?? undefined,
         audioClasses: latest.savedAudioClasses ?? undefined,
         poseClasses: latest.savedPoseClasses ?? undefined,
+        handClasses: latest.savedHandClasses ?? undefined,
         thumbnails: compactThumbs,
         textData: latest.savedTextData ?? undefined,
       });
@@ -1240,7 +1245,9 @@ export default function AITrainer() {
         ) : activeTab === 'audio' ? (
           <AudioTrainerTab />
         ) : activeTab === 'pose' ? (
-          <PoseTrainerTab />
+          <PoseTrainerTab key="pose" />
+        ) : activeTab === 'hand' ? (
+          <HandTrainerTab key="hand" />
         ) : activeTab === 'numbers' ? (
           <TabularTrainerTab />
         ) : (

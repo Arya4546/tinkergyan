@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { useAuthStore } from '../stores/auth.store';
+import { useAuthStore, useIsAuthenticated } from '../stores/auth.store';
 import { useUIStore } from '../stores/ui.store';
 import { Eye, EyeOff, Sparkles, Check, ArrowLeft, Mail, Lock, User, Sun, Moon } from 'lucide-react';
 import {
@@ -31,9 +31,18 @@ export default function Register() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const register = useAuthStore((s) => s.register);
+  const isAuthenticated = useIsAuthenticated();
   const addToast = useUIStore((s) => s.addToast);
   const theme = useUIStore((s) => s.theme);
   const setTheme = useUIStore((s) => s.setTheme);
+
+  // Signed in already (or just now): leave for the dashboard and drop this
+  // page from history, so Back doesn't show the sign-up form again.
+  useEffect(() => {
+    if (isAuthenticated)
+      void navigate(searchParams.get('returnTo') || '/dashboard', { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated]);
 
   useEffect(() => {
     if (theme === 'dark') {
@@ -121,7 +130,7 @@ export default function Register() {
       try {
         await register({ name: formData.name, email: formData.email, password: formData.password });
         addToast({ type: 'success', title: 'Account created!', message: 'Welcome to Tinkergyan.' });
-        navigate(searchParams.get('returnTo') || '/dashboard');
+        void navigate(searchParams.get('returnTo') || '/dashboard', { replace: true });
       } catch (err: unknown) {
         const error = err as { response?: { data?: { error?: { message?: string } } } };
         addToast({
@@ -689,6 +698,16 @@ export default function Register() {
                     </>
                   )}
                 </button>
+                <p className="text-xs text-center text-slate-500 dark:text-slate-400">
+                  By creating an account you agree to our{' '}
+                  <Link
+                    to="/privacy"
+                    className="font-bold text-playful-secondary dark:text-playful-highlight hover:underline"
+                  >
+                    Privacy Policy
+                  </Link>
+                  .
+                </p>
               </form>
             </div>
           </div>

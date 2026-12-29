@@ -7,6 +7,7 @@ import {
   Camera,
   Mic,
   PersonStanding,
+  Hand,
   Type as TypeIcon,
   Table2,
   Code2,
@@ -99,6 +100,7 @@ const AI_KINDS: Array<{ id: AITrainerTab; label: string; icon: typeof Camera }> 
   { id: 'image', label: 'Image / Video', icon: Camera },
   { id: 'audio', label: 'Audio', icon: Mic },
   { id: 'pose', label: 'Pose', icon: PersonStanding },
+  { id: 'hand', label: 'Hand / Fingers', icon: Hand },
   { id: 'text', label: 'Text', icon: TypeIcon },
   { id: 'numbers', label: 'Numbers', icon: Table2 },
 ];

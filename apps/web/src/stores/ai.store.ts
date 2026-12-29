@@ -11,7 +11,7 @@
 import { create } from 'zustand';
 import type { EmotionLabel } from '../lib/emotion-engine';
 
-export type AITrainerTab = 'image' | 'text' | 'audio' | 'pose' | 'numbers';
+export type AITrainerTab = 'image' | 'text' | 'audio' | 'pose' | 'hand' | 'numbers';
 
 interface AIState {
   // ── Status ──────────────────────────────────────────────────────────────
@@ -63,10 +63,13 @@ interface AIState {
   savedAudioClasses: string[] | null;
   /** Pose-tab class names only. */
   savedPoseClasses: string[] | null;
+  /** Hand-tab class names only. */
+  savedHandClasses: string[] | null;
   savedThumbnails: Record<string, string[]> | null;
   savedTextData: { classes: { name: string; sentences: string[] }[] } | null;
   audioModelLoaded: boolean;
   poseModelLoaded: boolean;
+  handModelLoaded: boolean;
   imageModelLoaded: boolean;
 
   // ── Actions ─────────────────────────────────────────────────────────────
@@ -86,11 +89,13 @@ interface AIState {
     imageClasses?: string[] | null | undefined;
     audioClasses?: string[] | null | undefined;
     poseClasses?: string[] | null | undefined;
+    handClasses?: string[] | null | undefined;
     thumbnails?: Record<string, string[]> | null | undefined;
     textData?: { classes: { name: string; sentences: string[] }[] } | null | undefined;
   }) => void;
   setAudioModelLoaded: (loaded: boolean) => void;
   setPoseModelLoaded: (loaded: boolean) => void;
+  setHandModelLoaded: (loaded: boolean) => void;
   setImageModelLoaded: (loaded: boolean) => void;
   // Emotion
   setEmotionActive: (active: boolean) => void;
@@ -147,10 +152,12 @@ const INITIAL_STATE = {
   savedImageClasses: null as string[] | null,
   savedAudioClasses: null as string[] | null,
   savedPoseClasses: null as string[] | null,
+  savedHandClasses: null as string[] | null,
   savedThumbnails: null as Record<string, string[]> | null,
   savedTextData: null as { classes: { name: string; sentences: string[] }[] } | null,
   audioModelLoaded: false,
   poseModelLoaded: false,
+  handModelLoaded: false,
   imageModelLoaded: false,
 };
 
@@ -183,12 +190,14 @@ export const useAIStore = create<AIState>()((set) => ({
         savedAudioClasses:
           data.audioClasses !== undefined ? data.audioClasses : prev.savedAudioClasses,
         savedPoseClasses: data.poseClasses !== undefined ? data.poseClasses : prev.savedPoseClasses,
+        savedHandClasses: data.handClasses !== undefined ? data.handClasses : prev.savedHandClasses,
         savedThumbnails: data.thumbnails !== undefined ? data.thumbnails : prev.savedThumbnails,
         savedTextData: data.textData !== undefined ? data.textData : prev.savedTextData,
       };
     }),
   setAudioModelLoaded: (loaded) => set({ audioModelLoaded: loaded }),
   setPoseModelLoaded: (loaded) => set({ poseModelLoaded: loaded }),
+  setHandModelLoaded: (loaded) => set({ handModelLoaded: loaded }),
   setImageModelLoaded: (loaded) => set({ imageModelLoaded: loaded }),
 
   setEmotionActive: (active) => set({ isEmotionActive: active }),
@@ -207,18 +216,48 @@ export const useAIStore = create<AIState>()((set) => ({
   resetAI: () => set({ ...INITIAL_STATE }),
 }));
 
+export type VisionModelKind = 'image' | 'pose' | 'hand';
+
 /**
- * Class names for the camera blocks ("if AI sees [class]"): the Image model's,
- * or — when the project was trained on the Pose tab instead — the Pose
- * model's. aiEngine predicts with the same model (see usesPoseClassifier).
+ * Which trained model the camera blocks ("if AI sees [class]") use. A project
+ * can hold more than one (say an old Image model and a new Hand one): the one
+ * on the tab the project was saved from wins, so training Hand in a project
+ * that already had Image switches the blocks over. Otherwise Image, then
+ * Pose, then Hand. Store-only, so the block dropdowns can ask before the
+ * models have finished restoring; aiEngine follows the same answer.
+ */
+export function visionModelKind(): VisionModelKind | null {
+  const s = useAIStore.getState();
+  const trained: Record<VisionModelKind, boolean> = {
+    image: s.classLabels.some((l) => !l.startsWith('text:') && l.trim() !== ''),
+    pose: s.poseModelLoaded,
+    hand: s.handModelLoaded,
+  };
+  const tab = s.savedTab;
+  if ((tab === 'image' || tab === 'pose' || tab === 'hand') && trained[tab]) return tab;
+  if (trained.image) return 'image';
+  if (trained.pose) return 'pose';
+  if (trained.hand) return 'hand';
+  return null;
+}
+
+/**
+ * Class names for the camera blocks ("if AI sees [class]"): those of the
+ * model visionModelKind() picks — aiEngine predicts with the same one.
  */
 export function visionClassNames(): string[] {
   const s = useAIStore.getState();
-  const image = s.classLabels.filter((l) => !l.startsWith('text:') && l.trim() !== '');
-  if (image.length > 0) return image;
-  // Only a trained Pose model: the tab fills in default names before that.
-  if (!s.poseModelLoaded) return [];
-  return (s.savedPoseClasses ?? []).filter((l) => l.trim() !== '');
+  const clean = (names: string[] | null) => (names ?? []).filter((l) => l.trim() !== '');
+  switch (visionModelKind()) {
+    case 'image':
+      return s.classLabels.filter((l) => !l.startsWith('text:') && l.trim() !== '');
+    case 'pose':
+      return clean(s.savedPoseClasses);
+    case 'hand':
+      return clean(s.savedHandClasses);
+    default:
+      return [];
+  }
 }
 
 /**

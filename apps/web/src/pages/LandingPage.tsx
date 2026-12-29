@@ -1,5 +1,7 @@
 import { useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
+import { useIsAuthenticated } from '../stores/auth.store';
+import { isNativeApp } from '../lib/save-file';
 import { useUIStore } from '../stores/ui.store';
 import { Moon, Sun, ChevronRight } from 'lucide-react';
 import {
@@ -15,6 +17,7 @@ import {
 export default function LandingPage() {
   const theme = useUIStore((s) => s.theme);
   const setTheme = useUIStore((s) => s.setTheme);
+  const isAuthenticated = useIsAuthenticated();
 
   useEffect(() => {
     if (theme === 'dark') {
@@ -23,6 +26,10 @@ export default function LandingPage() {
       document.documentElement.classList.remove('dark');
     }
   }, [theme]);
+
+  // The Android app opens on "/": a signed-in student goes straight to the
+  // dashboard instead of a page with Log in / Sign up buttons.
+  if (isAuthenticated && isNativeApp()) return <Navigate to="/dashboard" replace />;
 
   return (
     <div className="min-h-screen bg-playful-light-bg dark:bg-[#050B14] font-playful text-tg-dark dark:text-white flex flex-col overflow-x-hidden transition-colors duration-500">
@@ -243,6 +250,16 @@ export default function LandingPage() {
           </div>
         </div>
       </section>
+
+      <footer className="relative z-10 pb-10 text-center text-sm text-slate-500 dark:text-slate-400">
+        <Link to="/privacy" className="hover:underline">
+          Privacy Policy
+        </Link>
+        {' · '}
+        <Link to="/delete-account" className="hover:underline">
+          Delete account
+        </Link>
+      </footer>
     </div>
   );
 }

@@ -20,6 +20,7 @@ import { aiEngine } from '../lib/ai-engine';
 import { isPythonTarget } from '../lib/python/targets';
 import { audioTrainerEngine } from '../lib/audio-trainer-engine';
 import { poseTrainerEngine } from '../lib/pose-trainer-engine';
+import { handTrainerEngine } from '../lib/hand-trainer-engine';
 import { resetAllAIState } from '../lib/reset-ai-state';
 import { textAIEngine } from '../lib/text-ai-engine';
 import { useAIStore } from './ai.store';
@@ -28,19 +29,21 @@ import { useSimulatorStore, type SimulatorSprite } from './simulator.store';
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 export interface AIMetadata {
-  tab?: 'image' | 'text' | 'audio' | 'pose' | 'numbers' | undefined;
+  tab?: 'image' | 'text' | 'audio' | 'pose' | 'hand' | 'numbers' | undefined;
   /**
    * Modality a dedicated AI project was created for — written once at
    * creation. AI Studio opens only this trainer, so the five modalities can
    * no longer bleed into each other inside one project.
    */
-  kind?: 'image' | 'text' | 'audio' | 'pose' | 'numbers' | undefined;
+  kind?: 'image' | 'text' | 'audio' | 'pose' | 'hand' | 'numbers' | undefined;
   /** Image-tab class names. */
   classes?: string[] | undefined;
   /** Audio-tab class names (kept separate so Image labels never leak into Audio). */
   audioClasses?: string[] | undefined;
   /** Pose-tab class names (kept separate so Image labels never leak into Pose). */
   poseClasses?: string[] | undefined;
+  /** Hand-tab class names. */
+  handClasses?: string[] | undefined;
   thumbnails?: Record<string, string[]> | undefined;
   textData?: { classes: { name: string; sentences: string[] }[] } | undefined;
 }
@@ -248,11 +251,13 @@ export interface EditorState {
     aiDataset?: string;
     aiAudioDataset?: string;
     aiPoseDataset?: string;
-    aiTab?: 'image' | 'text' | 'audio' | 'pose' | 'numbers';
-    aiKind?: 'image' | 'text' | 'audio' | 'pose' | 'numbers';
+    aiHandDataset?: string;
+    aiTab?: 'image' | 'text' | 'audio' | 'pose' | 'hand' | 'numbers';
+    aiKind?: 'image' | 'text' | 'audio' | 'pose' | 'hand' | 'numbers';
     aiClasses?: string[];
     aiAudioClasses?: string[];
     aiPoseClasses?: string[];
+    aiHandClasses?: string[];
     aiThumbnails?: Record<string, string[]>;
     aiTextData?: { classes: { name: string; sentences: string[] }[] };
   } | null;
@@ -498,11 +503,13 @@ const INITIAL_STATE = {
     aiDataset?: string;
     aiAudioDataset?: string;
     aiPoseDataset?: string;
-    aiTab?: 'image' | 'text' | 'audio' | 'pose' | 'numbers';
-    aiKind?: 'image' | 'text' | 'audio' | 'pose' | 'numbers';
+    aiHandDataset?: string;
+    aiTab?: 'image' | 'text' | 'audio' | 'pose' | 'hand' | 'numbers';
+    aiKind?: 'image' | 'text' | 'audio' | 'pose' | 'hand' | 'numbers';
     aiClasses?: string[];
     aiAudioClasses?: string[];
     aiPoseClasses?: string[];
+    aiHandClasses?: string[];
     aiThumbnails?: Record<string, string[]>;
     aiTextData?: { classes: { name: string; sentences: string[] }[] };
   } | null,
@@ -598,11 +605,13 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       let aiDataset: string | null = null;
       let aiAudioDataset: string | null = null;
       let aiPoseDataset: string | null = null;
-      let aiTab: 'image' | 'text' | 'audio' | 'pose' | 'numbers' | undefined;
-      let aiKind: 'image' | 'text' | 'audio' | 'pose' | 'numbers' | undefined;
+      let aiHandDataset: string | null = null;
+      let aiTab: 'image' | 'text' | 'audio' | 'pose' | 'hand' | 'numbers' | undefined;
+      let aiKind: 'image' | 'text' | 'audio' | 'pose' | 'hand' | 'numbers' | undefined;
       let aiClasses: string[] | undefined;
       let aiAudioClasses: string[] | undefined;
       let aiPoseClasses: string[] | undefined;
+      let aiHandClasses: string[] | undefined;
       let aiThumbnails: Record<string, string[]> | undefined;
       let aiTextData: { classes: { name: string; sentences: string[] }[] } | undefined;
       let savedSprites: SimulatorSprite[] | undefined;
@@ -624,11 +633,13 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
           aiDataset?: string;
           aiAudioDataset?: string;
           aiPoseDataset?: string;
-          aiTab?: 'image' | 'text' | 'audio' | 'pose' | 'numbers';
-          aiKind?: 'image' | 'text' | 'audio' | 'pose' | 'numbers';
+          aiHandDataset?: string;
+          aiTab?: 'image' | 'text' | 'audio' | 'pose' | 'hand' | 'numbers';
+          aiKind?: 'image' | 'text' | 'audio' | 'pose' | 'hand' | 'numbers';
           aiClasses?: string[];
           aiAudioClasses?: string[];
           aiPoseClasses?: string[];
+          aiHandClasses?: string[];
           aiThumbnails?: Record<string, string[]>;
           aiTextData?: { classes: { name: string; sentences: string[] }[] };
           sprites?: SimulatorSprite[];
@@ -638,11 +649,13 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         aiDataset = state.aiDataset ?? null;
         aiAudioDataset = state.aiAudioDataset ?? null;
         aiPoseDataset = state.aiPoseDataset ?? null;
+        aiHandDataset = state.aiHandDataset ?? null;
         aiTab = state.aiTab;
         aiKind = state.aiKind;
         aiClasses = state.aiClasses;
         aiAudioClasses = state.aiAudioClasses;
         aiPoseClasses = state.aiPoseClasses;
+        aiHandClasses = state.aiHandClasses;
         aiThumbnails = state.aiThumbnails;
         aiTextData = state.aiTextData;
         savedSprites = state.sprites;
@@ -660,11 +673,13 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         ...(aiDataset ? { aiDataset } : {}),
         ...(aiAudioDataset ? { aiAudioDataset } : {}),
         ...(aiPoseDataset ? { aiPoseDataset } : {}),
+        ...(aiHandDataset ? { aiHandDataset } : {}),
         ...(aiTab ? { aiTab } : {}),
         ...(aiKind ? { aiKind } : {}),
         ...(aiClasses ? { aiClasses } : {}),
         ...(aiAudioClasses ? { aiAudioClasses } : {}),
         ...(aiPoseClasses ? { aiPoseClasses } : {}),
+        ...(aiHandClasses ? { aiHandClasses } : {}),
         ...(aiThumbnails ? { aiThumbnails } : {}),
         ...(aiTextData ? { aiTextData } : {}),
       };
@@ -685,6 +700,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         imageClasses: legacyImage,
         audioClasses: legacyAudio,
         poseClasses: legacyPose,
+        handClasses: aiHandClasses ?? null,
         thumbnails: aiThumbnails ?? null,
         textData: aiTextData ?? null,
       });
@@ -703,6 +719,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       // first option on every reload. The project has the model: say so now.
       if (aiAudioDataset) useAIStore.getState().setAudioModelLoaded(true);
       if (aiPoseDataset) useAIStore.getState().setPoseModelLoaded(true);
+      if (aiHandDataset) useAIStore.getState().setHandModelLoaded(true);
 
       const earlyImageLabels = legacyImage ?? [];
       const earlyTextClasses = (aiTextData?.classes ?? []).filter((c) => c.sentences.length > 0);
@@ -792,6 +809,23 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
           }
         } catch (err) {
           console.warn('Failed to restore AI pose model from project:', err);
+        }
+      }
+
+      // Restore Hand AI model if dataset exists
+      if (aiHandDataset) {
+        try {
+          if (!handTrainerEngine.isInitialised) await handTrainerEngine.init();
+          handTrainerEngine.deserializeDataset(aiHandDataset);
+          useAIStore.getState().setHandModelLoaded(true);
+          if (!aiHandClasses || aiHandClasses.length === 0) {
+            const fromEngine = Object.keys(handTrainerEngine.getExampleCounts());
+            if (fromEngine.length > 0) {
+              useAIStore.getState().setSavedProjectAI({ handClasses: fromEngine });
+            }
+          }
+        } catch (err) {
+          console.warn('Failed to restore AI hand model from project:', err);
         }
       }
 
@@ -900,7 +934,17 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         }
       }
 
-      // 4. Tab + per-modality class names + thumbnails + textData.
+      // 4. Hand AI dataset
+      let aiHandDataset = lastLoadedAIState?.aiHandDataset ?? null;
+      if (handTrainerEngine.isInitialised) {
+        try {
+          aiHandDataset = await handTrainerEngine.serializeDataset();
+        } catch {
+          // Keep previous on unexpected serialize failure
+        }
+      }
+
+      // 5. Tab + per-modality class names + thumbnails + textData.
       // Prefer live store / explicit metadata. Do NOT fall back to
       // lastLoadedAIState for class/thumb/text — that resurrected cleared
       // "Start over" metadata on Editor autosave with no aiMetadata.
@@ -912,6 +956,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       const aiClasses = aiMetadata?.classes ?? aiStore.savedImageClasses ?? undefined;
       const aiAudioClasses = aiMetadata?.audioClasses ?? aiStore.savedAudioClasses ?? undefined;
       const aiPoseClasses = aiMetadata?.poseClasses ?? aiStore.savedPoseClasses ?? undefined;
+      const aiHandClasses = aiMetadata?.handClasses ?? aiStore.savedHandClasses ?? undefined;
       const aiThumbnails = aiMetadata?.thumbnails ?? aiStore.savedThumbnails ?? undefined;
       const aiTextData = aiMetadata?.textData ?? aiStore.savedTextData ?? undefined;
 
@@ -924,11 +969,13 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         ...(aiDataset ? { aiDataset } : {}),
         ...(aiAudioDataset ? { aiAudioDataset } : {}),
         ...(aiPoseDataset ? { aiPoseDataset } : {}),
+        ...(aiHandDataset ? { aiHandDataset } : {}),
         ...(aiTab ? { aiTab } : {}),
         ...(aiKind ? { aiKind } : {}),
         ...(aiClasses && aiClasses.length > 0 ? { aiClasses } : {}),
         ...(aiAudioClasses && aiAudioClasses.length > 0 ? { aiAudioClasses } : {}),
         ...(aiPoseClasses && aiPoseClasses.length > 0 ? { aiPoseClasses } : {}),
+        ...(aiHandClasses && aiHandClasses.length > 0 ? { aiHandClasses } : {}),
         ...(aiThumbnails && Object.keys(aiThumbnails).length > 0 ? { aiThumbnails } : {}),
         ...(aiTextData ? { aiTextData } : {}),
         sprites,
@@ -939,11 +986,13 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         ...(aiDataset ? { aiDataset } : {}),
         ...(aiAudioDataset ? { aiAudioDataset } : {}),
         ...(aiPoseDataset ? { aiPoseDataset } : {}),
+        ...(aiHandDataset ? { aiHandDataset } : {}),
         ...(aiTab ? { aiTab } : {}),
         ...(aiKind ? { aiKind } : {}),
         ...(aiClasses ? { aiClasses } : {}),
         ...(aiAudioClasses ? { aiAudioClasses } : {}),
         ...(aiPoseClasses ? { aiPoseClasses } : {}),
+        ...(aiHandClasses ? { aiHandClasses } : {}),
         ...(aiThumbnails ? { aiThumbnails } : {}),
         ...(aiTextData ? { aiTextData } : {}),
       };

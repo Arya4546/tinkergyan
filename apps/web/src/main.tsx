@@ -71,6 +71,8 @@ const Dashboard = lazy(() => import('@/pages/Dashboard'));
 const ErrorPage = lazy(() => import('@/pages/ErrorPage'));
 const NotFound = lazy(() => import('@/pages/NotFound'));
 const LandingPage = lazy(() => import('@/pages/LandingPage'));
+const PrivacyPolicy = lazy(() => import('@/pages/PrivacyPolicy'));
+const DeleteAccount = lazy(() => import('@/pages/DeleteAccount'));
 const EditorRoute = lazy(() => import('@/pages/EditorRoute'));
 const AITrainer = lazy(() => import('@/pages/AITrainer'));
 const Projects = lazy(() => import('@/pages/Projects'));
@@ -160,6 +162,11 @@ const router = createBrowserRouter([
       { index: true, element: <LandingPage /> },
       { path: 'login', element: <Login /> },
       { path: 'register', element: <Register /> },
+      // Public on purpose: Google Play links to both, and they must open
+      // without the app or a session. DeleteAccount itself asks the person to
+      // sign in and re-enter their password before anything is deleted.
+      { path: 'privacy', element: <PrivacyPolicy /> },
+      { path: 'delete-account', element: <DeleteAccount /> },
       {
         element: <ProtectedLayout />,
         children: [

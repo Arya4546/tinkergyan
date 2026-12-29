@@ -244,4 +244,32 @@ export class AuthService {
     // Revoke all sessions here
     await this.logout(userId);
   }
+
+  /**
+   * Permanently deletes the signed-in user's own account and everything in it
+   * (projects, AI models, course progress, badges, preferences: all cascade
+   * from the users row). The password is asked again so an unlocked phone or
+   * a stolen session cannot wipe an account.
+   */
+  static async deleteAccount(userId: string, password: string) {
+    const user = await prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw new AppError('UNAUTHORIZED', 'User not found', 401);
+    // The platform owner account is recreated from the server's settings and
+    // runs the admin portal: it is not removed from a self-service page.
+    if (user.role === 'SUPER_ADMIN') {
+      throw new AppError('FORBIDDEN', 'The administrator account cannot be deleted here.', 403);
+    }
+    // 400, not 401: a wrong password is not an expired session, and the web
+    // client treats 401 as "refresh the session and retry".
+    const isValid = await bcrypt.compare(password, user.passwordHash);
+    if (!isValid) throw new AppError('VALIDATION_ERROR', 'Incorrect password', 400);
+
+    await prisma.user.delete({ where: { id: userId } });
+    try {
+      await this.logout(userId);
+    } catch {
+      // The account is already gone: a leftover session can no longer
+      // refresh (requireAuth and refresh both look the user up).
+    }
+  }
 }

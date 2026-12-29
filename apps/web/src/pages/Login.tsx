@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { useAuthStore } from '../stores/auth.store';
+import { useAuthStore, useIsAuthenticated } from '../stores/auth.store';
 import { useUIStore } from '../stores/ui.store';
 import { Eye, EyeOff, Sparkles, ArrowLeft, Mail, Lock, Sun, Moon, Check } from 'lucide-react';
 import {
@@ -24,9 +24,22 @@ export default function Login() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const login = useAuthStore((s) => s.login);
+  const isAuthenticated = useIsAuthenticated();
   const addToast = useUIStore((s) => s.addToast);
   const theme = useUIStore((s) => s.theme);
   const setTheme = useUIStore((s) => s.setTheme);
+
+  // Where a signed-in user belongs. `replace` drops the login page from
+  // history, so Back (Android's button too) never lands on it again and
+  // looks like a sign-out.
+  const homePath = () =>
+    searchParams.get('returnTo') ||
+    (useAuthStore.getState().user?.role === 'SUPER_ADMIN' ? '/admin' : '/dashboard');
+
+  useEffect(() => {
+    if (isAuthenticated) void navigate(homePath(), { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated]);
 
   useEffect(() => {
     if (theme === 'dark') {
@@ -74,8 +87,7 @@ export default function Login() {
       try {
         await login({ email: formData.email, password: formData.password });
         addToast({ type: 'success', title: 'Welcome back!', message: 'Logged in successfully.' });
-        const isSuperAdmin = useAuthStore.getState().user?.role === 'SUPER_ADMIN';
-        navigate(searchParams.get('returnTo') || (isSuperAdmin ? '/admin' : '/dashboard'));
+        void navigate(homePath(), { replace: true });
       } catch (err: unknown) {
         const error = err as { response?: { data?: { error?: { message?: string } } } };
         const message = error.response?.data?.error?.message || 'Invalid email or password.';

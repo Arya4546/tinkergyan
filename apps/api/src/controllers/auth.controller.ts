@@ -139,3 +139,16 @@ export const changePassword = catchAsync(async (req: Request, res: Response) => 
   res.cookie('refreshToken', '', { maxAge: 0 }); // clear cookie since session revoked
   res.status(200).json({ success: true, data: null });
 });
+
+export const deleteAccountSchema = z.object({
+  body: z.object({
+    password: z.string().min(1).max(200),
+  }),
+});
+
+export const deleteAccount = catchAsync(async (req: Request, res: Response) => {
+  const { password } = req.body as { password: string };
+  await AuthService.deleteAccount(req.user!.id, password);
+  res.clearCookie('refreshToken');
+  res.status(200).json({ success: true, data: null });
+});

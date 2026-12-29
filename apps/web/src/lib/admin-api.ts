@@ -220,8 +220,9 @@ export interface ParsedBlockState {
   imageClasses: string[];
   audioClasses: string[];
   poseClasses: string[];
+  handClasses: string[];
   textClasses: { name: string; sentences: string[] }[];
-  datasetBytes: { image: number; audio: number; pose: number };
+  datasetBytes: { image: number; audio: number; pose: number; hand: number };
   spriteCount: number;
   raw: string;
 }
@@ -233,8 +234,9 @@ export function parseBlockState(blockState: unknown): ParsedBlockState {
     imageClasses: [],
     audioClasses: [],
     poseClasses: [],
+    handClasses: [],
     textClasses: [],
-    datasetBytes: { image: 0, audio: 0, pose: 0 },
+    datasetBytes: { image: 0, audio: 0, pose: 0, hand: 0 },
     spriteCount: 0,
     raw,
   };
@@ -265,11 +267,13 @@ export function parseBlockState(blockState: unknown): ParsedBlockState {
     imageClasses: strings(state['aiClasses']),
     audioClasses: strings(state['aiAudioClasses']),
     poseClasses: strings(state['aiPoseClasses']),
+    handClasses: strings(state['aiHandClasses']),
     textClasses: Array.isArray(text?.classes) ? text.classes : [],
     datasetBytes: {
       image: size(state['aiDataset']),
       audio: size(state['aiAudioDataset']),
       pose: size(state['aiPoseDataset']),
+      hand: size(state['aiHandDataset']),
     },
     spriteCount: Array.isArray(state['sprites']) ? state['sprites'].length : 0,
     raw,

@@ -1,5 +1,16 @@
 import { useEffect, useState } from 'react';
-import { Settings2, Sun, Moon, Monitor, Save, Loader2, RotateCcw, Lock } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import {
+  Settings2,
+  Sun,
+  Moon,
+  Monitor,
+  Save,
+  Loader2,
+  RotateCcw,
+  Lock,
+  Trash2,
+} from 'lucide-react';
 import { api } from '../services/api';
 import { useUIStore } from '../stores/ui.store';
 import { usePreferencesStore } from '../stores/preferences.store';
@@ -321,6 +332,35 @@ export default function Settings() {
                   Update Password
                 </button>
               </form>
+            </div>
+          </section>
+
+          <section>
+            <h2 className="font-heading font-black text-xs text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-4">
+              Account
+            </h2>
+            <div className="bg-white/80 dark:bg-[#141824]/90 border border-rose-200/80 dark:border-rose-500/20 rounded-3xl p-6 shadow-2xs">
+              <p className="font-heading font-bold text-sm text-tg-dark dark:text-white mb-1">
+                Delete account
+              </p>
+              <p className="text-sm text-slate-500 dark:text-slate-400 mb-4">
+                Permanently delete your account, projects, AI models and progress. This cannot be
+                undone.
+              </p>
+              <div className="flex flex-wrap items-center gap-4">
+                <Link
+                  to="/delete-account"
+                  className="h-11 px-6 bg-white dark:bg-transparent border border-rose-300 dark:border-rose-500/40 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 text-xs font-black rounded-xl transition-all inline-flex items-center gap-2"
+                >
+                  <Trash2 size={15} /> Delete my account
+                </Link>
+                <Link
+                  to="/privacy"
+                  className="text-xs font-bold text-slate-500 dark:text-slate-400 hover:underline"
+                >
+                  Privacy Policy
+                </Link>
+              </div>
             </div>
           </section>
         </div>

@@ -130,24 +130,49 @@ class HandEngine {
 
   // ── Lifecycle ───────────────────────────────────────────────────────────────
 
+  private initPromise: Promise<void> | null = null;
+
   async init(): Promise<void> {
     if (this._isInitialised) return;
+    // The Hand trainer, the camera blocks and the hand-tracking blocks can all
+    // ask at once: share one load so only one detector is ever created.
+    if (!this.initPromise) {
+      this.initPromise = (async () => {
+        const [tfModule, handPoseModule] = await Promise.all([
+          import('@tensorflow/tfjs'),
+          import('@tensorflow-models/hand-pose-detection'),
+        ]);
+        await tfModule.ready();
 
-    const [handPoseModule] = await Promise.all([import('@tensorflow-models/hand-pose-detection')]);
+        // MediaPipe Hands via TF.js runtime (works in browser without WASM)
+        const model = handPoseModule.SupportedModels.MediaPipeHands;
+        this.detector = await handPoseModule.createDetector(model, {
+          runtime: 'tfjs',
+          modelType: 'lite',
+          maxHands: 1,
+        });
 
-    // MediaPipe Hands via TF.js runtime (works in browser without WASM)
-    const model = handPoseModule.SupportedModels.MediaPipeHands;
-    this.detector = await handPoseModule.createDetector(model, {
-      runtime: 'tfjs',
-      modelType: 'lite',
-      maxHands: 1,
-    });
-
-    this._isInitialised = true;
+        this._isInitialised = true;
+      })().catch((err) => {
+        // A failed download (offline) can be retried later.
+        this.initPromise = null;
+        throw err;
+      });
+    }
+    await this.initPromise;
   }
 
   get isInitialised(): boolean {
     return this._isInitialised;
+  }
+
+  /**
+   * The MediaPipe Hands detector, loaded on first use. The Hand trainer tab
+   * borrows it so the model is only downloaded once.
+   */
+  async getDetector(): Promise<any> {
+    await this.init();
+    return this.detector;
   }
 
   // ── Prediction Loop ─────────────────────────────────────────────────────────

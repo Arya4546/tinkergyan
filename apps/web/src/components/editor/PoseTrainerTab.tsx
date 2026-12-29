@@ -1,9 +1,10 @@
 /**
  * PoseTrainerTab.tsx
  *
- * UI for the custom pose training tab in AI Model Studio.
- * Students hold a pose, click to capture frames, train a KNN on
- * 17-keypoint feature vectors, and test live predictions.
+ * UI for the Pose and Hand training tabs in AI Model Studio. Both work the
+ * same way: a detector finds points (17 on the body, or 21 on the hand), the
+ * student records frames per class, a KNN learns them, and Preview guesses
+ * live. Only the engine, the overlay and the wording differ (see VARIANTS).
  */
 import { useState, useRef, useCallback, useEffect } from 'react';
 import confetti from 'canvas-confetti';
@@ -19,8 +20,10 @@ import {
   Camera,
   Check,
   Upload,
+  Hand,
 } from 'lucide-react';
 import { poseTrainerEngine } from '../../lib/pose-trainer-engine';
+import { handTrainerEngine } from '../../lib/hand-trainer-engine';
 import { useAIStore } from '../../stores/ai.store';
 import { RobotMascot } from '../illustrations/RobotMascot';
 import { aiEngine } from '../../lib/ai-engine';
@@ -47,16 +50,141 @@ const SKELETON_PAIRS = [
   [2, 4], // face
 ] as [number, number][];
 
+// MediaPipe Hands' 21 points: wrist, then 4 per finger from the palm out.
+const HAND_PAIRS = [
+  [0, 1],
+  [1, 2],
+  [2, 3],
+  [3, 4], // thumb
+  [0, 5],
+  [5, 6],
+  [6, 7],
+  [7, 8], // index
+  [5, 9],
+  [9, 10],
+  [10, 11],
+  [11, 12], // middle
+  [9, 13],
+  [13, 14],
+  [14, 15],
+  [15, 16], // ring
+  [13, 17],
+  [0, 17],
+  [17, 18],
+  [18, 19],
+  [19, 20], // pinky
+] as [number, number][];
+
 const DEFAULT_POSE_CLASSES = ['Class 1', 'Class 2'];
 
-function resolvePoseClasses(): string[] {
-  // ONLY pose-specific names — never Image's savedImageClasses.
-  const saved = useAIStore.getState().savedPoseClasses;
+type TrainerVariant = 'pose' | 'hand';
+
+/** The trainer engine API both tabs use; poseTrainerEngine and handTrainerEngine match it. */
+interface KeypointEngine {
+  readonly isInitialised: boolean;
+  getExampleCounts(): Record<string, number>;
+  startTracking(
+    video: HTMLVideoElement,
+    onKeypoints: (kps: Array<{ x: number; y: number; score: number }>) => void,
+  ): void;
+  stopTracking(): void;
+  captureFrame(video: HTMLVideoElement, label: string): Promise<boolean>;
+  captureImage(img: HTMLImageElement, label: string): Promise<boolean>;
+  startPredicting(
+    video: HTMLVideoElement,
+    cb: (r: { label: string; allConfidences: Record<string, number> }) => void,
+  ): void;
+  stopPredicting(): void;
+  clearClass(label: string): void;
+  renameClass(oldLabel: string, newLabel: string): void;
+  clearAll(): void;
+}
+
+interface VariantConfig {
+  engine: KeypointEngine;
+  /** Loads the detector + classifier this tab needs. */
+  prepare: () => Promise<void>;
+  pairs: [number, number][];
+  /** "pose" / "hand pose" — used in the wording. */
+  noun: string;
+  samplesLabel: string;
+  recordHint: string;
+  noSubject: (count: number, names: string) => string;
+  noSubjectLive: string;
+  tryHint: string;
+  howItWorks: string;
+  emptyHint: string;
+  uploadTitle: string;
+}
+
+const VARIANTS: Record<TrainerVariant, VariantConfig> = {
+  pose: {
+    engine: poseTrainerEngine,
+    prepare: async () => {
+      // Only MoveNet is needed here — aiEngine.init() would also fetch
+      // MobileNet, an image classifier this tab never calls.
+      const detector = await aiEngine.ensurePoseDetector();
+      await poseTrainerEngine.init(detector);
+    },
+    pairs: SKELETON_PAIRS,
+    noun: 'pose',
+    samplesLabel: 'Pose Samples',
+    recordHint: 'Strike the pose in the Preview panel, then hold the button.',
+    noSubject: (count, names) =>
+      `No person found in ${count} photo${count === 1 ? '' : 's'} (${names}) — use photos where the whole body is visible`,
+    noSubjectLive: 'Step into view so your whole body is visible.',
+    tryHint: 'Strike a pose to see what it thinks.',
+    howItWorks:
+      'Your computer finds 17 points on your body (nose, elbows, knees and so on) and remembers where they are for each pose. When you strike a pose, it picks the class with the most similar positions. Nothing is uploaded.',
+    emptyHint:
+      "Click Webcam on a class, then record a few poses for each class. Once you have some, I'll help you train it! 🎉",
+    uploadTitle: 'Upload photos of this pose (JPG, PNG, WEBP, BMP, GIF)',
+  },
+  hand: {
+    engine: handTrainerEngine,
+    prepare: () => handTrainerEngine.init(true),
+    pairs: HAND_PAIRS,
+    noun: 'hand pose',
+    samplesLabel: 'Hand Samples',
+    recordHint:
+      'Hold your hand up in the Preview panel, then hold the button. Move it around a little and use both near and far so it learns the shape, not the spot.',
+    noSubject: (count, names) =>
+      `No hand found in ${count} photo${count === 1 ? '' : 's'} (${names}) — use photos where the hand is clearly visible`,
+    noSubjectLive: 'Show your hand to the camera.',
+    tryHint: 'Show your hand to see what it thinks.',
+    howItWorks:
+      'Your computer finds 21 points on your hand (wrist, knuckles and fingertips) and remembers the shape they make for each class: which fingers are up, how they bend. The background, light and where your hand is in the picture do not matter, so it is good at counting fingers and gestures. Nothing is uploaded.',
+    emptyHint:
+      "Click Webcam on a class, then record your hand for each class (for example one finger, two fingers…). Once you have some, I'll help you train it! 🎉",
+    uploadTitle: 'Upload photos of this hand pose (JPG, PNG, WEBP, BMP, GIF)',
+  },
+};
+
+function savedClassesFor(variant: TrainerVariant): string[] | null {
+  const ai = useAIStore.getState();
+  return variant === 'hand' ? ai.savedHandClasses : ai.savedPoseClasses;
+}
+
+function setModelLoadedFor(variant: TrainerVariant, loaded: boolean): void {
+  const ai = useAIStore.getState();
+  if (variant === 'hand') ai.setHandModelLoaded(loaded);
+  else ai.setPoseModelLoaded(loaded);
+}
+
+function saveClassesFor(variant: TrainerVariant, classes: string[]): void {
+  useAIStore
+    .getState()
+    .setSavedProjectAI(variant === 'hand' ? { handClasses: classes } : { poseClasses: classes });
+}
+
+function resolvePoseClasses(variant: TrainerVariant): string[] {
+  // ONLY this tab's own names — never Image's savedImageClasses.
+  const saved = savedClassesFor(variant);
   if (saved && saved.length > 0) return saved;
-  if (poseTrainerEngine.isInitialised) {
-    const existing = Object.keys(poseTrainerEngine.getExampleCounts()).filter(
-      (k) => (poseTrainerEngine.getExampleCounts()[k] ?? 0) > 0,
-    );
+  const engine = VARIANTS[variant].engine;
+  if (engine.isInitialised) {
+    const counts = engine.getExampleCounts();
+    const existing = Object.keys(counts).filter((k) => (counts[k] ?? 0) > 0);
     if (existing.length > 0) return existing;
   }
   return [...DEFAULT_POSE_CLASSES];
@@ -101,7 +229,17 @@ function loadImage(file: File): Promise<HTMLImageElement> {
 }
 
 export function PoseTrainerTab() {
-  const [classes, setClasses] = useState<string[]>(() => resolvePoseClasses());
+  return <KeypointTrainerTab variant="pose" />;
+}
+
+export function HandTrainerTab() {
+  return <KeypointTrainerTab variant="hand" />;
+}
+
+function KeypointTrainerTab({ variant }: { variant: TrainerVariant }) {
+  const cfg = VARIANTS[variant];
+  const engine = cfg.engine;
+  const [classes, setClasses] = useState<string[]>(() => resolvePoseClasses(variant));
   const [editingClass, setEditingClass] = useState<string | null>(null);
   const [editingValue, setEditingValue] = useState('');
   const [isIniting, setIsIniting] = useState(false);
@@ -117,7 +255,11 @@ export function PoseTrainerTab() {
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Trained only after an explicit Train click (or a restored pose model).
-  const [isTrained, setIsTrained] = useState(() => useAIStore.getState().poseModelLoaded === true);
+  const [isTrained, setIsTrained] = useState(() =>
+    variant === 'hand'
+      ? useAIStore.getState().handModelLoaded
+      : useAIStore.getState().poseModelLoaded,
+  );
   const [menuClass, setMenuClass] = useState<string | null>(null);
   const [openClass, setOpenClass] = useState<string | null>(null);
   const [showHood, setShowHood] = useState(false);
@@ -133,14 +275,17 @@ export function PoseTrainerTab() {
   const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
   const syncCounts = useCallback(() => {
-    if (poseTrainerEngine.isInitialised) {
-      setExampleCounts({ ...poseTrainerEngine.getExampleCounts() });
+    if (engine.isInitialised) {
+      setExampleCounts({ ...engine.getExampleCounts() });
     }
-  }, []);
+  }, [engine]);
 
-  const poseModelLoaded = useAIStore((s) => s.poseModelLoaded);
-  const savedPoseClasses = useAIStore((s) => s.savedPoseClasses);
-  const setSavedProjectAI = useAIStore((s) => s.setSavedProjectAI);
+  const poseModelLoaded = useAIStore((s) =>
+    variant === 'hand' ? s.handModelLoaded : s.poseModelLoaded,
+  );
+  const savedPoseClasses = useAIStore((s) =>
+    variant === 'hand' ? s.savedHandClasses : s.savedPoseClasses,
+  );
 
   const isInitialMount = useRef(true);
   // Persist POSE class names only — never overwrite Image/Audio names.
@@ -149,8 +294,8 @@ export function PoseTrainerTab() {
       isInitialMount.current = false;
       return;
     }
-    setSavedProjectAI({ poseClasses: classes });
-  }, [classes, setSavedProjectAI]);
+    saveClassesFor(variant, classes);
+  }, [classes, variant]);
 
   // Sync from pose-specific store / engine. Never read Image class names.
   useEffect(() => {
@@ -158,10 +303,10 @@ export function PoseTrainerTab() {
     if (savedPoseClasses && savedPoseClasses.length > 0) {
       setClasses(savedPoseClasses);
     } else {
-      setClasses(resolvePoseClasses());
+      setClasses(resolvePoseClasses(variant));
     }
     setIsTrained(poseModelLoaded);
-  }, [syncCounts, poseModelLoaded, savedPoseClasses]);
+  }, [syncCounts, poseModelLoaded, savedPoseClasses, variant]);
 
   // Draw skeleton overlay on canvas
   useEffect(() => {
@@ -178,7 +323,7 @@ export function PoseTrainerTab() {
       // Draw connections
       ctx.strokeStyle = COLOR;
       ctx.lineWidth = 2;
-      for (const [a, b] of SKELETON_PAIRS) {
+      for (const [a, b] of cfg.pairs) {
         const kpA = latestKeypoints[a];
         const kpB = latestKeypoints[b];
         if (!kpA || !kpB || (kpA.score ?? 0) < 0.3 || (kpB.score ?? 0) < 0.3) continue;
@@ -203,21 +348,18 @@ export function PoseTrainerTab() {
     return () => {
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
     };
-  }, [isWebcamOn, latestKeypoints]);
+  }, [isWebcamOn, latestKeypoints, cfg]);
 
   const handleStartWebcam = useCallback(async () => {
     setIsIniting(true);
     setError(null);
     try {
-      // Only MoveNet is needed here — aiEngine.init() would also fetch
-      // MobileNet, an image classifier this tab never calls.
-      const sharedDetector = await aiEngine.ensurePoseDetector();
-      await poseTrainerEngine.init(sharedDetector);
+      await cfg.prepare();
 
       if (videoRef.current) {
         await aiEngine.startWebcam(videoRef.current);
         setIsWebcamOn(true);
-        poseTrainerEngine.startTracking(videoRef.current, (keypoints) => {
+        engine.startTracking(videoRef.current, (keypoints) => {
           setLatestKeypoints(keypoints);
         });
       }
@@ -226,48 +368,57 @@ export function PoseTrainerTab() {
     } finally {
       setIsIniting(false);
     }
-  }, []);
+  }, [cfg, engine]);
 
   const handleStopWebcam = useCallback(() => {
-    poseTrainerEngine.stopPredicting();
-    poseTrainerEngine.stopTracking();
+    engine.stopPredicting();
+    engine.stopTracking();
     aiEngine.stopWebcam();
     setIsWebcamOn(false);
     setIsTesting(false);
     setPrediction(null);
     setLatestKeypoints([]);
-  }, []);
+  }, [engine]);
 
   // Cleanup on unmount
   useEffect(() => {
     return () => {
-      poseTrainerEngine.stopPredicting();
-      poseTrainerEngine.stopTracking();
+      engine.stopPredicting();
+      engine.stopTracking();
       if (aiEngine.isWebcamActive) {
         aiEngine.stopWebcam();
       }
     };
-  }, []);
+  }, [engine]);
 
   const invalidatePoseTraining = useCallback(() => {
     setIsTrained(false);
-    useAIStore.getState().setPoseModelLoaded(false);
-  }, []);
+    setModelLoadedFor(variant, false);
+  }, [variant]);
 
   const handleCaptureStart = useCallback(
     (className: string) => {
       if (!isWebcamOn || !videoRef.current) return;
       invalidatePoseTraining();
       setIsCapturing(className);
+      // One capture at a time: on a slow device the detector can take longer
+      // than the 200 ms tick, and queued captures would keep adding samples
+      // after the button is released.
+      let busy = false;
       const capture = async () => {
-        if (!videoRef.current) return;
-        const success = await poseTrainerEngine.captureFrame(videoRef.current, className);
-        if (success) syncCounts();
+        if (!videoRef.current || busy || captureIntervalRef.current === null) return;
+        busy = true;
+        try {
+          const success = await engine.captureFrame(videoRef.current, className);
+          if (success) syncCounts();
+        } finally {
+          busy = false;
+        }
       };
-      void capture();
       captureIntervalRef.current = setInterval(() => void capture(), 200);
+      void capture();
     },
-    [isWebcamOn, syncCounts, invalidatePoseTraining],
+    [isWebcamOn, syncCounts, invalidatePoseTraining, engine],
   );
 
   const handleCaptureStop = useCallback(() => {
@@ -280,17 +431,17 @@ export function PoseTrainerTab() {
 
   const startTesting = useCallback(() => {
     if (!videoRef.current || !isWebcamOn) return;
-    poseTrainerEngine.startPredicting(videoRef.current, (result) => {
+    engine.startPredicting(videoRef.current, (result) => {
       setPrediction({ label: result.label, confs: result.allConfidences });
     });
     setIsTesting(true);
-  }, [isWebcamOn]);
+  }, [isWebcamOn, engine]);
 
   const stopTesting = useCallback(() => {
-    poseTrainerEngine.stopPredicting();
+    engine.stopPredicting();
     setIsTesting(false);
     setPrediction(null);
-  }, []);
+  }, [engine]);
 
   /**
    * Adds uploaded photos to a class — one pose sample per photo, found by the
@@ -319,25 +470,26 @@ export function PoseTrainerTab() {
       // The detector is shared with live tracking and prediction; keep them
       // off it while photos are processed so their state cannot interleave.
       stopTesting();
-      poseTrainerEngine.stopTracking();
+      engine.stopTracking();
       const noPerson: string[] = [];
       let added = 0;
       try {
-        const detector = await aiEngine.ensurePoseDetector();
-        await poseTrainerEngine.init(detector);
+        await cfg.prepare();
         for (let i = 0; i < valid.length; i++) {
           const file = valid[i]!;
           setUploadProgress(`${i + 1} / ${valid.length}`);
           try {
             const img = await loadImage(file);
-            if (await poseTrainerEngine.captureImage(img, className)) added += 1;
+            if (await engine.captureImage(img, className)) added += 1;
             else noPerson.push(file.name);
           } catch {
             problems.push(`"${file.name}" could not be opened as an image`);
           }
         }
       } catch (e) {
-        problems.push(`Pose model error: ${e instanceof Error ? e.message : String(e)}`);
+        problems.push(
+          `${variant === 'hand' ? 'Hand' : 'Pose'} model error: ${e instanceof Error ? e.message : String(e)}`,
+        );
       } finally {
         syncCounts();
         if (added > 0) invalidatePoseTraining();
@@ -345,7 +497,7 @@ export function PoseTrainerTab() {
         setUploadProgress('');
         // Resume the live skeleton if the camera is still on.
         if (isWebcamOn && videoRef.current) {
-          poseTrainerEngine.startTracking(videoRef.current, (keypoints) => {
+          engine.startTracking(videoRef.current, (keypoints) => {
             setLatestKeypoints(keypoints);
           });
         }
@@ -354,16 +506,26 @@ export function PoseTrainerTab() {
       if (noPerson.length > 0) {
         const names = noPerson.slice(0, 2).join(', ');
         messages.push(
-          `No person found in ${noPerson.length} photo${noPerson.length === 1 ? '' : 's'} (${names}${noPerson.length > 2 ? ', …' : ''}) — use photos where the whole body is visible`,
+          cfg.noSubject(noPerson.length, `${names}${noPerson.length > 2 ? ', …' : ''}`),
         );
       }
       if (messages.length > 0) {
         const shown = messages.slice(0, 3).join('. ');
         setError(messages.length > 3 ? `${shown} (+${messages.length - 3} more)` : shown);
       }
-      if (added > 0) setNotice(`Added ${added} pose sample${added === 1 ? '' : 's'}.`);
+      if (added > 0) setNotice(`Added ${added} ${cfg.noun} sample${added === 1 ? '' : 's'}.`);
     },
-    [uploadingClass, isCapturing, isWebcamOn, stopTesting, syncCounts, invalidatePoseTraining],
+    [
+      uploadingClass,
+      isCapturing,
+      isWebcamOn,
+      stopTesting,
+      syncCounts,
+      invalidatePoseTraining,
+      engine,
+      cfg,
+      variant,
+    ],
   );
 
   const handleToggleTest = useCallback(() => {
@@ -432,16 +594,16 @@ export function PoseTrainerTab() {
         setEditingClass(null);
         return;
       }
-      poseTrainerEngine.renameClass(oldName, trimmed);
+      engine.renameClass(oldName, trimmed);
       const nextClasses = classes.map((c) => (c === oldName ? trimmed : c));
       setClasses(nextClasses);
-      setSavedProjectAI({ poseClasses: nextClasses });
+      saveClassesFor(variant, nextClasses);
       if (openClass === oldName) setOpenClass(trimmed);
       if (isCapturing === oldName) setIsCapturing(trimmed);
       setEditingClass(null);
       syncCounts();
     },
-    [classes, openClass, isCapturing, setSavedProjectAI, syncCounts],
+    [classes, openClass, isCapturing, syncCounts, engine, variant],
   );
 
   const handleTrain = async () => {
@@ -449,9 +611,9 @@ export function PoseTrainerTab() {
     // and automatically starts live guessing in the Preview panel.
     if (canTest) {
       setIsTrained(true);
-      // Persist trained flag so remounting Pose after leaving the tab keeps
+      // Persist trained flag so remounting the tab after leaving it keeps
       // "Model Trained" instead of resetting to untrained.
-      useAIStore.getState().setPoseModelLoaded(true);
+      setModelLoadedFor(variant, true);
       void confetti({
         particleCount: 70,
         spread: 65,
@@ -577,20 +739,20 @@ export function PoseTrainerTab() {
                             disabled={count === 0}
                             onClick={() => {
                               setMenuClass(null);
-                              poseTrainerEngine.clearClass(className);
+                              engine.clearClass(className);
                               invalidatePoseTraining();
                               syncCounts();
                             }}
                             className="w-full px-3 py-2 text-sm text-left hover:bg-slate-50 dark:hover:bg-white/5 disabled:opacity-40"
                           >
-                            Delete all poses
-                            <span className={`block text-xs ${muted}`}>{count} poses</span>
+                            Delete all samples
+                            <span className={`block text-xs ${muted}`}>{count} samples</span>
                           </button>
                           <button
                             disabled={classes.length <= 2}
                             onClick={() => {
                               setMenuClass(null);
-                              poseTrainerEngine.clearClass(className);
+                              engine.clearClass(className);
                               setClasses((p) => p.filter((c) => c !== className));
                               invalidatePoseTraining();
                               syncCounts();
@@ -601,7 +763,7 @@ export function PoseTrainerTab() {
                             <span className={`block text-xs ${muted}`}>
                               {classes.length <= 2
                                 ? 'You need at least 2 classes'
-                                : 'Removes the class and its poses'}
+                                : 'Removes the class and its samples'}
                             </span>
                           </button>
                         </div>
@@ -623,7 +785,9 @@ export function PoseTrainerTab() {
                         Done
                       </button>
                     </div>
-                    <p className={`text-sm ${muted}`}>{count} Pose Samples</p>
+                    <p className={`text-sm ${muted}`}>
+                      {count} {cfg.samplesLabel}
+                    </p>
                     <button
                       onMouseDown={() => handleCaptureStart(className)}
                       onMouseUp={handleCaptureStop}
@@ -636,14 +800,12 @@ export function PoseTrainerTab() {
                     >
                       {isCapturing === className ? 'Recording…' : 'Hold to Record'}
                     </button>
-                    <p className={`text-xs ${muted}`}>
-                      Strike the pose in the Preview panel, then hold the button.
-                    </p>
+                    <p className={`text-xs ${muted}`}>{cfg.recordHint}</p>
                   </div>
                 ) : (
                   <div className="px-5 py-4 space-y-3">
                     <p className={`text-sm ${muted}`}>
-                      {count === 0 ? 'Add Pose Samples:' : `${count} Pose Samples`}
+                      {count === 0 ? `Add ${cfg.samplesLabel}:` : `${count} ${cfg.samplesLabel}`}
                     </p>
                     <div className="flex items-center gap-2">
                       <button
@@ -665,7 +827,7 @@ export function PoseTrainerTab() {
                           void handlePoseUpload(className, Array.from(e.dataTransfer.files));
                         }}
                         disabled={isIniting || uploadingClass !== null}
-                        title="Upload photos of this pose (JPG, PNG, WEBP, BMP, GIF)"
+                        title={cfg.uploadTitle}
                         className={tile}
                       >
                         <Upload size={20} />
@@ -704,7 +866,7 @@ export function PoseTrainerTab() {
               }
               const next = [...classes, nextName];
               setClasses(next);
-              setSavedProjectAI({ poseClasses: next });
+              saveClassesFor(variant, next);
             }}
             className="w-full py-5 rounded-xl border-2 border-dashed border-slate-300 dark:border-white/15 text-slate-500 dark:text-white/50 text-base flex items-center justify-center gap-2 hover:border-[#FF6F61] hover:text-[#FF6F61] hover:bg-[#FFEDEA]/50 dark:hover:bg-[#FF6F61]/10 hover:scale-[1.01] active:scale-[0.99] transition-all"
           >
@@ -713,11 +875,11 @@ export function PoseTrainerTab() {
           <div className="flex justify-end pt-1">
             <button
               onClick={() => {
-                poseTrainerEngine.clearAll();
+                engine.clearAll();
                 stopTesting();
                 setClasses([...DEFAULT_POSE_CLASSES]);
-                setSavedProjectAI({ poseClasses: [...DEFAULT_POSE_CLASSES] });
-                useAIStore.getState().setPoseModelLoaded(false);
+                saveClassesFor(variant, [...DEFAULT_POSE_CLASSES]);
+                setModelLoadedFor(variant, false);
                 setIsTrained(false);
                 syncCounts();
               }}
@@ -730,10 +892,7 @@ export function PoseTrainerTab() {
           {!showTraining && (
             <div className="flex flex-col items-center gap-2 py-6 text-center">
               <RobotMascot className="w-24 opacity-90" />
-              <p className={`text-sm max-w-xs ${muted}`}>
-                Click Webcam on a class, then record a few poses for each class. Once you have some,
-                I&apos;ll help you train it! 🎉
-              </p>
+              <p className={`text-sm max-w-xs ${muted}`}>{cfg.emptyHint}</p>
             </div>
           )}
         </section>
@@ -752,10 +911,10 @@ export function PoseTrainerTab() {
               </button>
               <p className={`text-xs leading-relaxed ${muted}`}>
                 {isTrained
-                  ? 'Your poses were learned as you recorded them. Try them in the Preview.'
+                  ? 'Your samples were learned as you recorded them. Try them in the Preview.'
                   : canTest
-                    ? 'Press Train Model when every class has poses recorded.'
-                    : 'Record poses for at least 2 classes first.'}
+                    ? 'Press Train Model when every class has samples recorded.'
+                    : 'Record samples for at least 2 classes first.'}
               </p>
               <div className="border-t border-slate-100 dark:border-white/10 pt-3">
                 <button
@@ -771,11 +930,7 @@ export function PoseTrainerTab() {
                   />
                 </button>
                 {showHood && (
-                  <p className={`text-xs leading-relaxed mt-2 ${muted}`}>
-                    Your computer finds 17 points on your body (nose, elbows, knees and so on) and
-                    remembers where they are for each pose. When you strike a pose, it picks the
-                    class with the most similar positions. Nothing is uploaded.
-                  </p>
+                  <p className={`text-xs leading-relaxed mt-2 ${muted}`}>{cfg.howItWorks}</p>
                 )}
               </div>
             </div>
@@ -825,7 +980,7 @@ export function PoseTrainerTab() {
                 />
                 {!isWebcamOn && (
                   <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-white/50">
-                    <PersonStanding size={24} />
+                    {variant === 'hand' ? <Hand size={24} /> : <PersonStanding size={24} />}
                     <span className="text-xs">Turn on your camera</span>
                   </div>
                 )}
@@ -858,9 +1013,11 @@ export function PoseTrainerTab() {
               {!isTesting || !prediction ? (
                 <p className={`text-xs ${muted}`}>
                   {isTrained
-                    ? 'Strike a pose to see what it thinks.'
+                    ? cfg.tryHint
                     : 'You must train a model before you can preview it here.'}
                 </p>
+              ) : !prediction.label ? (
+                <p className={`text-xs ${muted}`}>{cfg.noSubjectLive}</p>
               ) : (
                 <div className="space-y-2">
                   {classes.map((label, idx) => {

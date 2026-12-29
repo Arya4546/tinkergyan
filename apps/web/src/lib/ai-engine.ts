@@ -26,6 +26,8 @@ import type * as poseDetection from '@tensorflow-models/pose-detection';
 import type * as speechCommands from '@tensorflow-models/speech-commands';
 import { audioTrainerEngine } from './audio-trainer-engine';
 import { poseTrainerEngine } from './pose-trainer-engine';
+import { handTrainerEngine } from './hand-trainer-engine';
+import { visionModelKind, type VisionModelKind } from '../stores/ai.store';
 
 // Lazy-loaded module references — set by init() on first use.
 let tfRef: any = null;
@@ -553,18 +555,43 @@ class AIEngine {
 
   /**
    * True when "if AI sees [class]" can run: an Image model with at least 2
-   * classes, or — for a project trained on the Pose tab — a Pose model.
+   * classes, or — for a project trained on the Pose or Hand tab — that model.
    */
   get isReadyToPredict(): boolean {
-    return this.getClassLabels().length >= 2 || poseTrainerEngine.isReadyToPredict;
+    return (
+      this.getClassLabels().length >= 2 ||
+      poseTrainerEngine.isReadyToPredict ||
+      handTrainerEngine.isReadyToPredict
+    );
   }
 
   /**
-   * The camera blocks use the project's Pose model: it has no Image model, but
-   * a trained Pose one. (A project normally trains one of the two.)
+   * Which model answers "if AI sees [class]": the one visionModelKind() picks
+   * (the block dropdowns use the same rule), as long as it is ready here;
+   * otherwise the first ready one of Image, Pose, Hand.
    */
+  private visionModel(): VisionModelKind | null {
+    const ready: Record<VisionModelKind, boolean> = {
+      image: this.getClassLabels().length >= 2,
+      pose: poseTrainerEngine.isReadyToPredict,
+      hand: handTrainerEngine.isReadyToPredict,
+    };
+    const preferred = visionModelKind();
+    if (preferred && ready[preferred]) return preferred;
+    if (ready.image) return 'image';
+    if (ready.pose) return 'pose';
+    if (ready.hand) return 'hand';
+    return null;
+  }
+
+  /** The camera blocks use the project's Pose model. */
   get usesPoseClassifier(): boolean {
-    return this.getClassLabels().length < 2 && poseTrainerEngine.isReadyToPredict;
+    return this.visionModel() === 'pose';
+  }
+
+  /** The camera blocks use the project's Hand model (finger counting, gestures). */
+  get usesHandClassifier(): boolean {
+    return this.visionModel() === 'hand';
   }
 
   // ── Inference ─────────────────────────────────────────────────────────────
@@ -595,6 +622,12 @@ class AIEngine {
         .then((detector) => poseTrainerEngine.init(detector))
         .catch((err) => console.error('Pose model could not start:', err));
     }
+    // A Hand-trained project: its classifier needs MediaPipe Hands.
+    if (enableImage && this.usesHandClassifier) {
+      void handTrainerEngine
+        .init(true)
+        .catch((err) => console.error('Hand model could not start:', err));
+    }
 
     if (this.predictionLoopId !== null) return; // already running
 
@@ -610,13 +643,10 @@ class AIEngine {
         this.lastPredictionTime = now;
 
         if (videoEl.readyState >= 2) {
+          // One model answers per tick: see visionModel().
+          const model = this.enableImageKNN ? this.visionModel() : null;
           // Image KNN Prediction
-          if (
-            this.enableImageKNN &&
-            this.mobilenet &&
-            this.classifier &&
-            this.classifier.getNumClasses() >= 2
-          ) {
+          if (model === 'image' && this.mobilenet && this.classifier) {
             let embedding: tf.Tensor | null = null;
             try {
               embedding = this.embedFrame(videoEl, false);
@@ -648,7 +678,7 @@ class AIEngine {
           }
 
           // A Pose-trained model answers "if AI sees [class]" instead.
-          else if (this.enableImageKNN && this.usesPoseClassifier) {
+          else if (model === 'pose') {
             const result = await poseTrainerEngine.classifyFrame(videoEl, this.activeConfig.k);
             if (result && callback) {
               const smoothed = this.smoothPrediction(result.allConfidences);
@@ -658,6 +688,26 @@ class AIEngine {
                 allConfidences: smoothed.allConfidences,
                 belowThreshold: smoothed.confidence / 100 < this.activeConfig.predictionThreshold,
               });
+            }
+          }
+
+          // A Hand-trained model answers "if AI sees [class]" instead.
+          else if (model === 'hand') {
+            const result = await handTrainerEngine.classifyFrame(videoEl, this.activeConfig.k);
+            if (result && callback) {
+              if (!result.label) {
+                // No hand in view: the AI sees none of the classes.
+                this.recentConfidences = [];
+                callback({ label: '', confidence: 0, allConfidences: {}, belowThreshold: true });
+              } else {
+                const smoothed = this.smoothPrediction(result.allConfidences);
+                callback({
+                  label: smoothed.label,
+                  confidence: smoothed.confidence,
+                  allConfidences: smoothed.allConfidences,
+                  belowThreshold: smoothed.confidence / 100 < this.activeConfig.predictionThreshold,
+                });
+              }
             }
           }
 

@@ -10,6 +10,7 @@ import { audioTrainerEngine } from './audio-trainer-engine';
 import { emotionEngine } from './emotion-engine';
 import { handEngine } from './hand-engine';
 import { poseTrainerEngine } from './pose-trainer-engine';
+import { handTrainerEngine } from './hand-trainer-engine';
 import { speechEngine } from './speech-engine';
 import { tabularAIEngine } from './tabular-ai-engine';
 import { textAIEngine } from './text-ai-engine';
@@ -32,6 +33,12 @@ export function resetAllAIState(): void {
   try {
     poseTrainerEngine.stopPredicting();
     poseTrainerEngine.stopTracking();
+  } catch {
+    // ignore
+  }
+  try {
+    handTrainerEngine.stopPredicting();
+    handTrainerEngine.stopTracking();
   } catch {
     // ignore
   }
@@ -64,6 +71,11 @@ export function resetAllAIState(): void {
   }
   try {
     if (poseTrainerEngine.isInitialised) poseTrainerEngine.clearAll();
+  } catch {
+    // ignore
+  }
+  try {
+    if (handTrainerEngine.isInitialised) handTrainerEngine.clearAll();
   } catch {
     // ignore
   }
