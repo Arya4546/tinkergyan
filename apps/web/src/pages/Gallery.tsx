@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Globe, GitFork, Blocks, Code2, Brain, Search } from 'lucide-react';
+import { Globe, GitFork, Blocks, Code2, Brain, Search, Flag } from 'lucide-react';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Loader } from '../components/ui/Loader';
+import { ReportProjectDialog } from '../components/ui/ReportProjectDialog';
 import { api } from '../services/api';
 import { isPythonTarget } from '../lib/python/targets';
 
@@ -13,6 +14,8 @@ interface GalleryProject {
   boardTarget: string;
   forkCount: number;
   createdAt: string;
+  /** True for the signed-in student's own projects (no Report button on those). */
+  isOwn?: boolean;
   user: { name: string; avatar: string | null };
 }
 
@@ -22,6 +25,9 @@ export default function Gallery() {
   const [search, setSearch] = useState('');
   const [forking, setForking] = useState<string | null>(null);
   const [reloadTrigger, setReloadTrigger] = useState(0);
+  const [reporting, setReporting] = useState<{ id: string; title: string } | null>(null);
+  const [reported, setReported] = useState<Set<string>>(() => new Set());
+  const closeReport = useCallback(() => setReporting(null), []);
 
   useEffect(() => {
     let active = true;
@@ -144,8 +150,24 @@ export default function Gallery() {
                   </p>
 
                   <div className="mt-auto flex items-center justify-between pt-4 border-t border-slate-100 dark:border-slate-800/60">
-                    <span className="text-xs font-semibold text-slate-400 flex items-center gap-1">
-                      <GitFork size={13} /> {p.forkCount} forks
+                    <span className="text-xs font-semibold text-slate-400 flex items-center gap-3">
+                      <span className="flex items-center gap-1">
+                        <GitFork size={13} /> {p.forkCount} forks
+                      </span>
+                      {!p.isOwn &&
+                        (reported.has(p.id) ? (
+                          <span className="text-slate-400">Reported</span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setReporting({ id: p.id, title: p.title })}
+                            aria-label={`Report ${p.title}`}
+                            title="Report this project"
+                            className="flex items-center gap-1 text-slate-400 hover:text-red-500 transition-colors cursor-pointer"
+                          >
+                            <Flag size={13} /> Report
+                          </button>
+                        ))}
                     </span>
                     <div className="flex items-center gap-3">
                       <Link
@@ -171,6 +193,15 @@ export default function Gallery() {
           </div>
         )}
       </div>
+
+      <ReportProjectDialog
+        project={reporting}
+        onClose={closeReport}
+        onReported={() => {
+          if (reporting) setReported((prev) => new Set(prev).add(reporting.id));
+          setReporting(null);
+        }}
+      />
     </div>
   );
 }

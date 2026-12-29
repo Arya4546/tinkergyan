@@ -92,10 +92,20 @@ export default function PrivacyPolicy() {
 
       <Section title="What other people can see">
         <ul className={li}>
-          <li>Your name, avatar, XP and level appear on the leaderboard, which anyone can view.</li>
           <li>
-            Projects you mark as public appear in the gallery, where others can view and copy them.
-            Private projects are visible only to you and to platform administrators.
+            Other signed-in students see your first name and last initial (for example &ldquo;Riya
+            S.&rdquo;), avatar, XP and level on the leaderboard. It is not shown to people who are
+            not signed in.
+          </li>
+          <li>
+            Projects you mark as public appear in the gallery, where other signed-in students can
+            view and copy them. Pictures you took with the camera to train an Image AI model are
+            never shown to anyone else, even in a public project. Private projects are visible only
+            to you and to platform administrators.
+          </li>
+          <li>
+            Anyone can report a public project that seems unsafe or unkind. Our team reviews reports
+            and can remove a project from the gallery.
           </li>
         </ul>
       </Section>

@@ -96,6 +96,27 @@ export default function DeleteAccount() {
         with them. Copies in our backups are removed as those backups expire.
       </p>
 
+      <h2
+        id="delete-some-data"
+        className="mt-8 font-heading font-bold text-lg text-slate-900 dark:text-white"
+      >
+        Delete only some of your data
+      </h2>
+      <ul className="list-disc pl-5 mt-3 space-y-1.5 text-[15px] text-slate-600 dark:text-slate-300">
+        <li>
+          <strong>A project</strong> (with its code, blocks and any AI model or camera pictures in
+          it): open <em>Projects</em> in the app, choose the project, then <em>Delete</em>. It is
+          removed straight away.
+        </li>
+        <li>
+          <strong>A project from the gallery</strong>: open the project in the editor and choose{' '}
+          <em>Make Private</em>. It stays in your account but no one else can see it.
+        </li>
+        <li>
+          <strong>Your name</strong>: change it on your <em>Profile</em> page.
+        </li>
+      </ul>
+
       <div className="mt-6 flex items-start gap-3 rounded-2xl border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 p-4 text-sm text-rose-700 dark:text-rose-300">
         <AlertTriangle size={18} className="shrink-0 mt-0.5" />
         <p>

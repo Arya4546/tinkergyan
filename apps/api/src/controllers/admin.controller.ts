@@ -60,3 +60,19 @@ export const listProjects = catchAsync(async (req: Request, res: Response) => {
 export const getProject = catchAsync(async (req: Request, res: Response) => {
   res.json({ success: true, data: await AdminService.getProject(req.params.id as string) });
 });
+
+export const resolveReportsSchema = z.object({
+  params: z.object({ id: z.string().min(1) }),
+  body: z.object({ action: z.enum(['hide', 'dismiss']) }),
+});
+
+export const listReports = catchAsync(async (_req: Request, res: Response) => {
+  res.json({ success: true, data: await AdminService.listReports() });
+});
+
+/** POST /admin/reports/:id — :id is the reported project. */
+export const resolveReports = catchAsync(async (req: Request, res: Response) => {
+  const { body } = resolveReportsSchema.parse({ params: req.params, body: req.body });
+  await AdminService.resolveReports(req.params.id as string, body.action);
+  res.json({ success: true, data: null });
+});

@@ -5,6 +5,7 @@
  */
 import { AppError } from '../errors/app-error';
 import { prisma } from '../lib/prisma';
+import { publicName } from '../utils/public-privacy';
 
 // ─── DTOs ─────────────────────────────────────────────────────────────────────
 
@@ -115,12 +116,14 @@ export class UserService {
    * Top 50 users ranked by XP.
    */
   static async getLeaderboard() {
-    return prisma.user.findMany({
-      // Staff accounts are not students; keep them off the public ranking.
+    const users = await prisma.user.findMany({
+      // Staff accounts are not students; keep them off the ranking.
       where: { role: 'USER' },
       orderBy: { xp: 'desc' },
       take: 50,
       select: { id: true, name: true, avatar: true, xp: true, level: true },
     });
+    // Students see each other by first name and last initial only.
+    return users.map((u) => ({ ...u, name: publicName(u.name) }));
   }
 }

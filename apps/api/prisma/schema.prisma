@@ -28,6 +28,7 @@ model User {
   lessonProgress       LessonProgress[]
   userBadges           UserBadge[]
   preferences          UserPreferences?
+  projectReports       ProjectReport[]
 
   @@index([xp(sort: Desc)])
   @@map("users")
@@ -96,10 +97,28 @@ model Project {
   user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
   parent     Project?    @relation("ProjectForks", fields: [forkedFrom], references: [id])
   forks      Project[]   @relation("ProjectForks")
+  reports    ProjectReport[]
 
   @@index([userId])
   @@index([isPublic, createdAt(sort: Desc)])
   @@map("projects")
+}
+
+/// A student's report of a public project (Play user-generated-content policy).
+/// One report per person per project; deleted when the project or reporter is.
+model ProjectReport {
+  id         String   @id @default(cuid())
+  projectId  String
+  reporterId String
+  reason     String   @db.VarChar(500)
+  createdAt  DateTime @default(now())
+
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  reporter   User     @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, reporterId])
+  @@index([createdAt(sort: Desc)])
+  @@map("project_reports")
 }
 
 model ProjectTemplate {

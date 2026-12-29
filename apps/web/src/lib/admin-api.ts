@@ -164,7 +164,28 @@ export const adminApi = {
       p,
     ),
   project: (id: string) => get<AdminProjectDetail>(`/admin/projects/${id}`),
+  reports: () => get<{ total: number; items: AdminReportItem[] }>('/admin/reports'),
+  /** Hide the reported project from the gallery, or dismiss its reports. */
+  resolveReports: async (projectId: string, action: 'hide' | 'dismiss') => {
+    await api.post(`/admin/reports/${projectId}`, { action });
+  },
 };
+
+export interface AdminReportItem {
+  project: {
+    id: string;
+    title: string;
+    kind: ProjectKind;
+    isPublic: boolean;
+    user: { id: string; name: string; email: string };
+  };
+  reports: {
+    id: string;
+    reason: string;
+    createdAt: string;
+    reporter: { id: string; name: string; email: string };
+  }[];
+}
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 

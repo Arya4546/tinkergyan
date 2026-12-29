@@ -9,6 +9,7 @@ import { AppError } from '../errors/app-error';
 import { prisma } from '../lib/prisma';
 import type { ProjectType } from '@prisma/client';
 import { Prisma } from '@prisma/client';
+import { publicName, stripPrivateMedia } from '../utils/public-privacy';
 
 /** boardTarget prefix of Python projects that run on a board, e.g. 'python-esp32'. */
 export const PYTHON_BOARD_PREFIX = 'python-';
@@ -112,6 +113,10 @@ export class ProjectService {
       throw new AppError('FORBIDDEN', 'You do not have access to this project', 403);
     }
 
+    // Someone else's public project: hide the owner's webcam pictures.
+    if (project.userId !== userId) {
+      return { ...project, blockState: stripPrivateMedia(project.blockState) };
+    }
     return project;
   }
 
@@ -185,8 +190,8 @@ export class ProjectService {
   /**
    * Public project gallery — published projects, newest first.
    */
-  static async findPublic() {
-    return prisma.project.findMany({
+  static async findPublic(viewerId: string) {
+    const projects = await prisma.project.findMany({
       where: { isPublic: true },
       orderBy: { createdAt: 'desc' },
       select: {
@@ -196,9 +201,16 @@ export class ProjectService {
         boardTarget: true,
         forkCount: true,
         createdAt: true,
+        userId: true,
         user: { select: { name: true, avatar: true } },
       },
     });
+    // Students see each other by first name and last initial only.
+    return projects.map(({ userId, ...p }) => ({
+      ...p,
+      isOwn: userId === viewerId,
+      user: { ...p.user, name: publicName(p.user.name) },
+    }));
   }
 
   /**
@@ -218,7 +230,10 @@ export class ProjectService {
           type: src.type,
           boardTarget: src.boardTarget,
           code: src.code,
-          blockState: src.blockState ?? Prisma.DbNull,
+          // A copy of someone else's project never takes their webcam pictures.
+          blockState:
+            (src.userId === userId ? src.blockState : stripPrivateMedia(src.blockState)) ??
+            Prisma.DbNull,
           forkedFrom: src.id,
         },
       });
@@ -227,6 +242,28 @@ export class ProjectService {
         data: { forkCount: { increment: 1 } },
       });
       return copy;
+    });
+  }
+
+  /**
+   * Report someone else's public project. One report per person per project;
+   * reporting again updates the reason. Staff review reports in the admin panel.
+   */
+  static async report(projectId: string, userId: string, reason: string) {
+    const project = await prisma.project.findUnique({
+      where: { id: projectId },
+      select: { userId: true, isPublic: true },
+    });
+    if (!project || !project.isPublic) {
+      throw new AppError('RESOURCE_NOT_FOUND', 'Project not found', 404);
+    }
+    if (project.userId === userId) {
+      throw new AppError('VALIDATION_ERROR', 'You cannot report your own project', 400);
+    }
+    await prisma.projectReport.upsert({
+      where: { projectId_reporterId: { projectId, reporterId: userId } },
+      create: { projectId, reporterId: userId, reason },
+      update: { reason, createdAt: new Date() },
     });
   }
 }

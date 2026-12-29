@@ -92,6 +92,7 @@ const AdminUsers = lazy(() => import('@/pages/admin/AdminUsers'));
 const AdminUserDetail = lazy(() => import('@/pages/admin/AdminUserDetail'));
 const AdminProjects = lazy(() => import('@/pages/admin/AdminProjects'));
 const AdminProjectDetail = lazy(() => import('@/pages/admin/AdminProjectDetail'));
+const AdminReports = lazy(() => import('@/pages/admin/AdminReports'));
 
 const queryClient = new QueryClient();
 
@@ -201,6 +202,7 @@ const router = createBrowserRouter([
                   { path: 'users/:id', element: <AdminUserDetail /> },
                   { path: 'projects', element: <AdminProjects /> },
                   { path: 'projects/:id', element: <AdminProjectDetail /> },
+                  { path: 'reports', element: <AdminReports /> },
                 ],
               },
             ],

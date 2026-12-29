@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
+  Flag,
   FolderCode,
   LayoutDashboard,
   LogOut,
@@ -17,6 +18,7 @@ const NAV = [
   { to: '/admin', label: 'Overview', icon: LayoutDashboard, end: true },
   { to: '/admin/users', label: 'Users', icon: Users, end: false },
   { to: '/admin/projects', label: 'Projects', icon: FolderCode, end: false },
+  { to: '/admin/reports', label: 'Reports', icon: Flag, end: false },
 ];
 
 export function AdminLayout() {

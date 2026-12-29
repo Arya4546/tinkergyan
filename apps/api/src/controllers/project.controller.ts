@@ -99,12 +99,24 @@ export const deleteProject = catchAsync(async (req: Request, res: Response) => {
   res.status(200).json({ success: true, data: null });
 });
 
-export const getPublicProjects = catchAsync(async (_req: Request, res: Response) => {
-  const projects = await ProjectService.findPublic();
+export const getPublicProjects = catchAsync(async (req: Request, res: Response) => {
+  const projects = await ProjectService.findPublic(req.user!.id);
   res.status(200).json({ success: true, data: { projects } });
 });
 
 export const forkProject = catchAsync(async (req: Request, res: Response) => {
   const project = await ProjectService.fork(req.params.id!, req.user!.id);
   res.status(201).json({ success: true, data: { project } });
+});
+
+export const reportProjectSchema = z.object({
+  params: z.object({ id: z.string().min(1) }),
+  body: z.object({ reason: z.string().trim().min(3).max(500) }),
+});
+
+/** POST /projects/:id/report — flag someone else's public project for staff review. */
+export const reportProject = catchAsync(async (req: Request, res: Response) => {
+  const { reason } = reportProjectSchema.parse({ params: req.params, body: req.body }).body;
+  await ProjectService.report(req.params.id!, req.user!.id, reason);
+  res.status(201).json({ success: true, data: null });
 });

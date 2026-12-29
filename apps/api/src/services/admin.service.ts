@@ -372,4 +372,62 @@ export class AdminService {
     if (!project) throw new AppError('RESOURCE_NOT_FOUND', 'Project not found', 404);
     return { ...project, kind: projectKind(project.boardTarget) };
   }
+
+  /**
+   * Public projects that students have reported, most-reported first, with
+   * every reason. A project leaves this list once staff hide it or dismiss.
+   */
+  static async listReports() {
+    const reports = await prisma.projectReport.findMany({
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        reason: true,
+        createdAt: true,
+        reporter: { select: { id: true, name: true, email: true } },
+        project: {
+          select: {
+            id: true,
+            title: true,
+            boardTarget: true,
+            isPublic: true,
+            user: { select: { id: true, name: true, email: true } },
+          },
+        },
+      },
+    });
+
+    type Report = (typeof reports)[number];
+    const byProject = new Map<
+      string,
+      { project: Report['project']; reports: Omit<Report, 'project'>[] }
+    >();
+    for (const { project, ...rest } of reports) {
+      const entry = byProject.get(project.id) ?? { project, reports: [] };
+      entry.reports.push(rest);
+      byProject.set(project.id, entry);
+    }
+    const items = [...byProject.values()]
+      .map((e) => ({ ...e, project: { ...e.project, kind: projectKind(e.project.boardTarget) } }))
+      .sort((a, b) => b.reports.length - a.reports.length);
+    return { items, total: items.length };
+  }
+
+  /**
+   * Act on a reported project. 'hide' takes it out of the gallery (the owner
+   * keeps it as a private project); both actions close its reports.
+   */
+  static async resolveReports(projectId: string, action: 'hide' | 'dismiss') {
+    const project = await prisma.project.findUnique({
+      where: { id: projectId },
+      select: { id: true },
+    });
+    if (!project) throw new AppError('RESOURCE_NOT_FOUND', 'Project not found', 404);
+    await prisma.$transaction([
+      ...(action === 'hide'
+        ? [prisma.project.update({ where: { id: projectId }, data: { isPublic: false } })]
+        : []),
+      prisma.projectReport.deleteMany({ where: { projectId } }),
+    ]);
+  }
 }
