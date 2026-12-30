@@ -13,6 +13,7 @@ import {
   Code2,
   Blocks,
   Keyboard,
+  CircuitBoard,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -20,14 +21,16 @@ import { projectService } from '../../services/project.service';
 import { useProjectStore } from '../../stores/project.store';
 import { BOARDS } from '../../lib/boards';
 import type { AITrainerTab } from '../../stores/ai.store';
+import { CIRCUIT_TARGET, useFeature } from '../../lib/features';
 
-type ProjectCategory = 'software' | 'hardware' | 'python' | 'ai';
+export type ProjectCategory = 'software' | 'hardware' | 'python' | 'ai' | 'circuit';
 
 const CATEGORY_LABELS: Record<ProjectCategory, string> = {
   software: 'Software',
   hardware: 'Hardware',
   python: 'Python',
   ai: 'AI',
+  circuit: 'Circuit',
 };
 
 /**
@@ -94,6 +97,17 @@ const MODES: Array<{
       check: 'text-[#FF6F61]',
     },
   },
+  {
+    id: 'circuit',
+    label: 'Circuit Simulator',
+    blurb: 'Wire up an Arduino and parts on screen. No hardware needed.',
+    icon: CircuitBoard,
+    tint: {
+      icon: 'bg-sky-100 dark:bg-sky-900/30 text-sky-600 dark:text-sky-400',
+      active: 'border-sky-500 ring-2 ring-sky-500/20 bg-sky-50/30 dark:bg-sky-950/10',
+      check: 'text-sky-500',
+    },
+  },
 ];
 
 const AI_KINDS: Array<{ id: AITrainerTab; label: string; icon: typeof Camera }> = [
@@ -123,6 +137,7 @@ export function NewProjectDialog({ open, onClose, preSelectedCategory }: NewProj
   /** Name box flagged red after Create was pressed with it empty. */
   const [nameError, setNameError] = useState(false);
   const nameInputRef = useRef<HTMLInputElement>(null);
+  const canSimulate = useFeature('circuit_simulator') === true;
 
   // Handle escape key
   useEffect(() => {
@@ -169,7 +184,8 @@ export function NewProjectDialog({ open, onClose, preSelectedCategory }: NewProj
     setError(null);
 
     try {
-      const boardTarget = category === 'hardware' ? board : category;
+      const boardTarget =
+        category === 'hardware' ? board : category === 'circuit' ? CIRCUIT_TARGET : category;
       const project = await projectService.create({
         title: title.trim(),
         type: category === 'python' ? pythonStart : 'BLOCK',
@@ -188,7 +204,9 @@ export function NewProjectDialog({ open, onClose, preSelectedCategory }: NewProj
       navigate(
         category === 'ai'
           ? `/ai-trainer/${project.id}?kind=${aiKind}`
-          : `/editor/${project.id}?engine=${category}`,
+          : category === 'circuit'
+            ? `/circuit/${project.id}`
+            : `/editor/${project.id}?engine=${category}`,
       );
       onClose();
     } catch (err: any) {
@@ -249,7 +267,9 @@ export function NewProjectDialog({ open, onClose, preSelectedCategory }: NewProj
                   ? 'e.g. My Space Adventure'
                   : category === 'ai'
                     ? 'e.g. My Rock Paper Scissors AI'
-                    : 'e.g. My Smart Home LED'
+                    : category === 'circuit'
+                      ? 'e.g. My Traffic Light'
+                      : 'e.g. My Smart Home LED'
             }
             value={title}
             onChange={(e) => {
@@ -279,32 +299,34 @@ export function NewProjectDialog({ open, onClose, preSelectedCategory }: NewProj
               Choose Coding Mode <span className="text-red-500">*</span>
             </label>
             <div className="flex flex-col gap-2">
-              {MODES.map(({ id, label, blurb, icon: Icon, tint }) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setCategory(id)}
-                  disabled={isCreating}
-                  className={`flex items-center gap-3.5 p-3.5 rounded-2xl border text-left bg-slate-50 dark:bg-[#1b1b33] hover:bg-slate-100 dark:hover:bg-white/5 active:scale-[0.99] transition-all duration-150 ${
-                    category === id ? tint.active : 'border-slate-200 dark:border-white/10'
-                  }`}
-                >
-                  <span
-                    className={`w-10 h-10 shrink-0 rounded-xl flex items-center justify-center ${tint.icon}`}
+              {MODES.filter((m) => m.id !== 'circuit' || canSimulate).map(
+                ({ id, label, blurb, icon: Icon, tint }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setCategory(id)}
+                    disabled={isCreating}
+                    className={`flex items-center gap-3.5 p-3.5 rounded-2xl border text-left bg-slate-50 dark:bg-[#1b1b33] hover:bg-slate-100 dark:hover:bg-white/5 active:scale-[0.99] transition-all duration-150 ${
+                      category === id ? tint.active : 'border-slate-200 dark:border-white/10'
+                    }`}
                   >
-                    <Icon size={19} className={id === 'software' ? 'fill-current' : ''} />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block font-bold text-sm text-slate-900 dark:text-white">
-                      {label}
+                    <span
+                      className={`w-10 h-10 shrink-0 rounded-xl flex items-center justify-center ${tint.icon}`}
+                    >
+                      <Icon size={19} className={id === 'software' ? 'fill-current' : ''} />
                     </span>
-                    <span className="block text-xs text-slate-500 dark:text-slate-400 leading-snug">
-                      {blurb}
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-bold text-sm text-slate-900 dark:text-white">
+                        {label}
+                      </span>
+                      <span className="block text-xs text-slate-500 dark:text-slate-400 leading-snug">
+                        {blurb}
+                      </span>
                     </span>
-                  </span>
-                  {category === id && <Check size={17} className={`shrink-0 ${tint.check}`} />}
-                </button>
-              ))}
+                    {category === id && <Check size={17} className={`shrink-0 ${tint.check}`} />}
+                  </button>
+                ),
+              )}
             </div>
           </div>
         )}
@@ -442,7 +464,9 @@ export function NewProjectDialog({ open, onClose, preSelectedCategory }: NewProj
                   ? 'bg-amber-500 hover:bg-amber-600 shadow-amber-500/10'
                   : category === 'ai'
                     ? 'bg-[#FF6F61] hover:bg-[#E8584A] shadow-[#FF6F61]/20'
-                    : 'bg-slate-500'
+                    : category === 'circuit'
+                      ? 'bg-sky-500 hover:bg-sky-600 shadow-sky-500/10'
+                      : 'bg-slate-500'
           }`}
         >
           {isCreating ? 'Creating Project...' : 'Create Project'}

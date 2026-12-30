@@ -18,10 +18,12 @@ import {
   Brain,
   Code2,
   ShieldCheck,
+  CircuitBoard,
 } from 'lucide-react';
 import { useUIStore } from '../../stores/ui.store';
 import { useAuthStore } from '../../stores/auth.store';
-import { NewProjectDialog } from '../ui/NewProjectDialog';
+import { NewProjectDialog, type ProjectCategory } from '../ui/NewProjectDialog';
+import { useFeature } from '../../lib/features';
 
 const NAV_ITEMS = [
   { label: 'Dashboard', icon: Home, href: '/dashboard' },
@@ -42,9 +44,8 @@ export function Sidebar() {
     location.pathname.startsWith('/editor') || location.pathname.startsWith('/ai-trainer');
   const [engineExpanded, setEngineExpanded] = useState(isEngineActive);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
-  const [selectedCategory, setSelectedCategory] = useState<
-    'software' | 'hardware' | 'python' | 'ai' | null
-  >(null);
+  const [selectedCategory, setSelectedCategory] = useState<ProjectCategory | null>(null);
+  const canSimulate = useFeature('circuit_simulator') === true;
 
   return (
     <>
@@ -179,6 +180,19 @@ export function Sidebar() {
                         <Brain size={16} className="shrink-0 mr-2.5 text-[#FF6F61]" />
                         <span className="text-xs font-semibold">AI Studio</span>
                       </button>
+                      {canSimulate && (
+                        <button
+                          onClick={() => {
+                            setSelectedCategory('circuit');
+                            setNewProjectOpen(true);
+                            setMobileMenuOpen(false);
+                          }}
+                          className="h-9 w-full flex items-center px-3 rounded-lg transition-all duration-200 text-slate-500 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 font-medium"
+                        >
+                          <CircuitBoard size={16} className="shrink-0 mr-2.5 text-sky-500" />
+                          <span className="text-xs font-semibold">Circuits</span>
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>,

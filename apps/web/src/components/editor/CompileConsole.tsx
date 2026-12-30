@@ -256,7 +256,7 @@ function ResultCard({ result }: { result: CompileResult }) {
   const msg = isTimeout
     ? {
         ...getTimeoutMessage(),
-        footnote: 'Infinite loops are a rite of passage for every coder 🌀',
+        footnote: 'This is often not your code at all',
       }
     : hasErrors
       ? getErrorMessage()
@@ -366,8 +366,7 @@ function ResultCard({ result }: { result: CompileResult }) {
           <span className="text-[9px] text-pink-500 uppercase tracking-widest block mb-1">
             🔧 Quick fix idea:
           </span>
-          Inside your loop(), add a delay(1000); — it gives the Arduino breathing room between
-          cycles.
+          Press Run again in a minute. If it keeps happening, check that every while loop can end.
         </div>
       )}
 

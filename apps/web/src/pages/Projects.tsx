@@ -11,6 +11,7 @@ import {
   Zap,
   Cpu,
   Brain,
+  CircuitBoard,
   Code2,
   SlidersHorizontal,
   Check,
@@ -25,9 +26,10 @@ import { Tooltip } from '../components/ui/Tooltip';
 import { Loader } from '../components/ui/Loader';
 import { BOARDS, getBoardLabel } from '../lib/boards';
 import { isPythonTarget } from '../lib/python/targets';
+import { CIRCUIT_TARGET, useFeature } from '../lib/features';
 
 type FilterType = 'ALL' | 'BLOCK' | 'CODE';
-type CategoryFilterType = 'ALL' | 'HARDWARE' | 'SOFTWARE' | 'PYTHON' | 'AI';
+type CategoryFilterType = 'ALL' | 'HARDWARE' | 'SOFTWARE' | 'PYTHON' | 'AI' | 'CIRCUIT';
 
 export default function Projects() {
   const { projects, isLoading, error, fetchProjects, removeProject, removeProjects } =
@@ -42,6 +44,7 @@ export default function Projects() {
   const [isBulkDeleteOpen, setIsBulkDeleteOpen] = useState(false);
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const isFirstRender = useRef(true);
+  const canSimulate = useFeature('circuit_simulator') === true;
 
   useEffect(() => {
     const params = {
@@ -77,7 +80,11 @@ export default function Projects() {
     if (categoryFilter === 'AI') return projects.filter((p) => p.boardTarget === 'ai');
     if (categoryFilter === 'PYTHON') return projects.filter((p) => isPythonTarget(p.boardTarget));
     if (categoryFilter === 'HARDWARE')
-      return projects.filter((p) => !isPythonTarget(p.boardTarget));
+      return projects.filter(
+        (p) => !isPythonTarget(p.boardTarget) && p.boardTarget !== CIRCUIT_TARGET,
+      );
+    if (categoryFilter === 'CIRCUIT')
+      return projects.filter((p) => p.boardTarget === CIRCUIT_TARGET);
     return projects;
   }, [projects, categoryFilter]);
 
@@ -226,6 +233,21 @@ export default function Projects() {
             >
               <Brain size={13} /> AI
             </button>
+            {canSimulate && (
+              <button
+                onClick={() => {
+                  setCategoryFilter('CIRCUIT');
+                  setBoardFilter('ALL');
+                }}
+                className={`px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${
+                  categoryFilter === 'CIRCUIT'
+                    ? 'bg-sky-500 text-white shadow-sm'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <CircuitBoard size={13} /> Circuits
+              </button>
+            )}
           </div>
 
           {/* Hardware Board Filter */}
@@ -358,10 +380,13 @@ export default function Projects() {
               const isSelected = selectedIds.has(project.id);
               const isAi = project.boardTarget === 'ai';
               const isSoftware = project.boardTarget === 'software';
-              const boardLabel = getBoardLabel(project.boardTarget);
+              const isCircuit = project.boardTarget === CIRCUIT_TARGET;
+              const boardLabel = isCircuit ? 'Circuit' : getBoardLabel(project.boardTarget);
               const openHref = isAi
                 ? `/ai-trainer/${project.id}`
-                : `/editor/${project.id}?engine=${isSoftware ? 'software' : isPythonTarget(project.boardTarget) ? 'python' : 'hardware'}`;
+                : isCircuit
+                  ? `/circuit/${project.id}`
+                  : `/editor/${project.id}?engine=${isSoftware ? 'software' : isPythonTarget(project.boardTarget) ? 'python' : 'hardware'}`;
               return (
                 <div
                   key={project.id}
@@ -400,6 +425,8 @@ export default function Projects() {
                       >
                         {isAi ? (
                           <Brain size={20} />
+                        ) : isCircuit ? (
+                          <CircuitBoard size={20} />
                         ) : isBlock ? (
                           <Blocks size={20} />
                         ) : (

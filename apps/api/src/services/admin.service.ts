@@ -8,16 +8,19 @@ import type { Prisma } from '@prisma/client';
 import { AppError } from '../errors/app-error';
 import { prisma } from '../lib/prisma';
 
-export type ProjectKind = 'ai' | 'software' | 'python' | 'hardware';
+export type ProjectKind = 'ai' | 'software' | 'python' | 'circuit' | 'hardware';
 
 /** boardTarget values that are not a hardware board. */
-const NON_HARDWARE_TARGETS = ['ai', 'software', 'python'];
+const NON_HARDWARE_TARGETS = ['ai', 'software', 'python', 'circuit'];
 
 /** Python projects that run on a board are stored as 'python-esp32', 'python-esp32s3', ... */
 const PYTHON_BOARD_PREFIX = 'python-';
 
 export const projectKind = (boardTarget: string): ProjectKind =>
-  boardTarget === 'ai' || boardTarget === 'software' || boardTarget === 'python'
+  boardTarget === 'ai' ||
+  boardTarget === 'software' ||
+  boardTarget === 'python' ||
+  boardTarget === 'circuit'
     ? boardTarget
     : boardTarget.startsWith(PYTHON_BOARD_PREFIX)
       ? 'python'
@@ -76,6 +79,7 @@ export class AdminService {
       aiProjects,
       softwareProjects,
       pythonProjects,
+      circuitProjects,
       publishedCourses,
       totalCourses,
       enrollments,
@@ -93,6 +97,7 @@ export class AdminService {
       prisma.project.count({ where: kindWhere('ai') }),
       prisma.project.count({ where: kindWhere('software') }),
       prisma.project.count({ where: kindWhere('python') }),
+      prisma.project.count({ where: kindWhere('circuit') }),
       prisma.course.count({ where: { isPublished: true } }),
       prisma.course.count(),
       prisma.enrollment.count(),
@@ -137,7 +142,8 @@ export class AdminService {
         ai: aiProjects,
         software: softwareProjects,
         python: pythonProjects,
-        hardware: totalProjects - aiProjects - softwareProjects - pythonProjects,
+        circuit: circuitProjects,
+        hardware: totalProjects - aiProjects - softwareProjects - pythonProjects - circuitProjects,
       },
       learning: {
         publishedCourses,

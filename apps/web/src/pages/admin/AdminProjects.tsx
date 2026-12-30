@@ -69,6 +69,7 @@ export default function AdminProjects() {
             { value: 'software', label: 'Software' },
             { value: 'python', label: 'Python' },
             { value: 'ai', label: 'AI Studio' },
+            { value: 'circuit', label: 'Circuit' },
           ]}
         />
         <Select

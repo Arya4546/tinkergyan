@@ -74,6 +74,7 @@ import {
   BlocklyWorkspace,
   type BlocklyWorkspaceHandle,
 } from '../components/editor/BlocklyWorkspace';
+import { lostNames } from '../lib/lost-code';
 import { MonacoEditor, type MonacoEditorHandle } from '../components/editor/MonacoEditor';
 import { Button } from '../components/ui/Button';
 import { useEditorStore, STARTER_TEMPLATES, type StarterTemplate } from '../stores/editor.store';
@@ -838,6 +839,7 @@ export default function Editor() {
 
       const res = event.data;
       if (res.success) {
+        const before = blocklyRef.current?.getXml() ?? '';
         const loaded = blocklyRef.current?.loadXml(res.xml) ?? false;
         if (!loaded) {
           setConversionError({
@@ -846,6 +848,14 @@ export default function Editor() {
           return;
         }
         const canonicalCode = blocklyRef.current?.getCode() || code;
+        const lost = lostNames(code, canonicalCode);
+        if (lost.length > 0) {
+          blocklyRef.current?.loadXml(before);
+          setConversionError({
+            message: `There is no block for: ${lost.slice(0, 4).join(', ')}. Your C++ code was not changed.`,
+          });
+          return;
+        }
         setGeneratedCode(canonicalCode);
         setManualCode(canonicalCode);
         setMode('block');

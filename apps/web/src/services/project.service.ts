@@ -36,12 +36,13 @@ export interface UpdateProjectInput {
   blockState?: string;
   boardTarget?: string;
   isPublic?: boolean;
+  type?: 'BLOCK' | 'CODE';
 }
 
 export interface ProjectFilterParams {
   search?: string | undefined;
   type?: 'BLOCK' | 'CODE' | undefined;
-  category?: 'HARDWARE' | 'SOFTWARE' | 'PYTHON' | 'AI' | undefined;
+  category?: 'HARDWARE' | 'SOFTWARE' | 'PYTHON' | 'AI' | 'CIRCUIT' | undefined;
   boardTarget?: string | undefined;
 }
 

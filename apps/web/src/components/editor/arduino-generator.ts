@@ -37,7 +37,7 @@ arduinoGenerator.INDENT = '  ';
 
 const RESERVED_WORDS =
   'alignas,alignof,and,and_eq,asm,auto,bitand,bitor,bool,break,case,catch,char,char8_t,char16_t,char32_t,class,compl,concept,const,consteval,constexpr,constinit,const_cast,continue,co_await,co_return,co_yield,decltype,default,delete,do,double,dynamic_cast,else,enum,explicit,export,extern,false,float,for,friend,goto,if,inline,int,long,mutable,namespace,new,noexcept,not,not_eq,nullptr,operator,or,or_eq,private,protected,public,register,reinterpret_cast,requires,return,short,signed,sizeof,static,static_assert,static_cast,struct,switch,template,this,thread_local,throw,true,try,typedef,typeid,typename,union,unsigned,using,virtual,void,volatile,wchar_t,while,xor,xor_eq,' +
-  'setup,loop,pinMode,digitalWrite,digitalRead,analogRead,analogWrite,delay,delayMicroseconds,millis,micros,Serial,Wire,lcd,oled,HIGH,LOW,INPUT,OUTPUT,INPUT_PULLUP,LED_BUILTIN';
+  'setup,loop,pinMode,digitalWrite,digitalRead,analogRead,analogWrite,delay,delayMicroseconds,millis,micros,Serial,Wire,lcd,oled,tone,noTone,IrReceiver,irButton,DHT,rtc,clockSetup,clockText,SD,sdWriteLine,sdReadFile,sdDelete,HIGH,LOW,INPUT,OUTPUT,INPUT_PULLUP,LED_BUILTIN';
 
 arduinoGenerator.addReservedWords(RESERVED_WORDS);
 
@@ -50,6 +50,8 @@ arduinoGenerator.addReservedWords(RESERVED_WORDS);
   this.oledInitialized_ = false;
   this.camUsed_ = false;
   this.camInitialized_ = false;
+  // Lines setup() must start with, for parts no setup block was placed for.
+  this.autoSetup_ = Object.create(null);
   // Types chosen on "int/long/float… variable = value" blocks; finish() makes
   // the declarations use them, whatever order the blocks were generated in.
   this.declaredTypes_ = Object.create(null);
@@ -225,6 +227,19 @@ export function detectServoObjects(code: string, definitions?: Record<string, st
     }
   }
 
+  const autoSetup = Object.values(this.autoSetup_ as Record<string, string>)
+    .filter(Boolean)
+    .map((line) => `  ${line}\n`)
+    .join('');
+  if (autoSetup) {
+    processedCode = processedCode.includes('void setup() {')
+      ? processedCode.replace(
+          /void setup\(\) \{\n(?: {2}\/\/ empty\n)?/,
+          () => `void setup() {\n${autoSetup}`,
+        )
+      : `void setup() {\n${autoSetup}}\n\n${processedCode}`;
+  }
+
   // Board-aware header: use the correct include for the selected board
   const board = useEditorStore.getState().board;
   let include = '#include <Arduino.h>';
@@ -271,6 +286,19 @@ export function detectServoObjects(code: string, definitions?: Record<string, st
     header += `\n#ifndef LED_BUILTIN\n#define LED_BUILTIN ${builtinLed}\n#endif\n`;
   }
 
+  const all = `${varDecls}\n${processedCode}`;
+  if (/\bDHT\s+\w+\(/.test(all)) header += '#include <DHT.h>\n';
+  if (/\bRTC_DS(1307|3231)\b/.test(all)) header += '#include <RTClib.h>\n';
+  if (/\bSD\./.test(all)) header += '#include <SPI.h>\n#include <SD.h>\n';
+  if (/\bAdafruit_NeoPixel\b/.test(all)) header += '#include <Adafruit_NeoPixel.h>\n';
+  if (/\bIrReceiver\b/.test(all)) {
+    // tone() and the IR library both want Timer2 on Uno/Nano; servos need Timer1.
+    if (board.startsWith('arduino:avr:') && /\btone\(/.test(all) && !/\bServo\b/.test(all)) {
+      header += '#define IR_USE_AVR_TIMER1\n';
+    }
+    header += '#include <IRremote.hpp>\n';
+  }
+
   // Detect any Servo objects referenced in the sketch
   const servoObjects = detectServoObjects(processedCode, this.definitions_);
   const servoDeclarations: string[] = [];
@@ -297,7 +325,12 @@ export function detectServoObjects(code: string, definitions?: Record<string, st
 
   // Hardware objects first, then variables, then helper functions (blank line before each).
   const isHwObject = (k: string) =>
-    k.startsWith('servo_object_') || k === 'lcd_object' || k === 'oled_object';
+    k.startsWith('servo_object_') ||
+    k.startsWith('dht_object_') ||
+    k.startsWith('neo_object_') ||
+    k === 'rtc_object' ||
+    k === 'lcd_object' ||
+    k === 'oled_object';
   const defs = Object.entries(this.definitions_ as Record<string, string>);
   const cleanVarDecls = [
     ...defs.filter(([k]) => isHwObject(k)),
@@ -439,6 +472,7 @@ type ArduinoGen = CodeGenerator & {
   lcdInitialized_?: boolean;
   oledUsed_?: boolean;
   oledInitialized_?: boolean;
+  autoSetup_: Record<string, string>;
 };
 
 /** The Servo object for a pin (servo_9, servo_D1…), declared once per sketch. */
@@ -546,14 +580,265 @@ export function servoTimerWarning(block: Block, pin: string): string | null {
   return `With a servo in the program, this board can't dim pin ${pin}: the servo library uses its timer. Use ${instead} for analogWrite instead.`;
 }
 
-function setBlockWarning(block: Block, text: string | null): void {
+function setBlockWarning(block: Block, text: string | null, id = 'servo-timer'): void {
   // Not on a block in the toolbox flyout, or in headless tests.
   if (block.isInFlyout || !('setWarningText' in block)) return;
   (block as Block & { setWarningText: (t: string | null, id?: string) => void }).setWarningText(
     text,
-    'servo-timer',
+    id,
   );
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BUZZER, SENSORS AND LIGHTS
+// ─────────────────────────────────────────────────────────────────────────────
+
+arduinoGenerator.forBlock['arduino_statement'] = function (block) {
+  const code = String(block.getFieldValue('CODE') ?? '')
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/[;\s]+$/, '')
+    .trim();
+  return code ? `${code};\n` : '';
+};
+
+arduinoGenerator.forBlock['arduino_tone'] = function (block, generator) {
+  const freq = generator.valueToCode(block, 'FREQ', Order.NONE) || '440';
+  return `tone(${block.getFieldValue('PIN')}, ${freq});\n`;
+};
+
+arduinoGenerator.forBlock['arduino_tone_for'] = function (block, generator) {
+  const freq = generator.valueToCode(block, 'FREQ', Order.NONE) || '440';
+  const ms = generator.valueToCode(block, 'MS', Order.NONE) || '500';
+  return `tone(${block.getFieldValue('PIN')}, ${freq}, ${ms});\n`;
+};
+
+arduinoGenerator.forBlock['arduino_no_tone'] = function (block) {
+  return `noTone(${block.getFieldValue('PIN')});\n`;
+};
+
+arduinoGenerator.forBlock['arduino_dht_read'] = function (block, generator) {
+  const g = generator as ArduinoGen;
+  const pin = block.getFieldValue('PIN') as string;
+  const name = `dht_${pin.replace(/\W/g, '_')}`;
+  g.definitions_[`dht_object_${pin}`] = `DHT ${name}(${pin}, ${block.getFieldValue('MODEL')});`;
+  g.autoSetup_[name] = `${name}.begin();`;
+  const what = block.getFieldValue('WHAT') as string;
+  const call =
+    what === 'H' ? 'readHumidity()' : what === 'F' ? 'readTemperature(true)' : 'readTemperature()';
+  return [`${name}.${call}`, Order.ATOMIC] as [string, Order];
+};
+
+arduinoGenerator.forBlock['arduino_ir_setup'] = function (block, generator) {
+  // Marks it as done, so finish() does not add another.
+  (generator as ArduinoGen).autoSetup_['ir'] = '';
+  return `IrReceiver.begin(${block.getFieldValue('PIN')});\n`;
+};
+
+const IR_HELPER = `// The code of the remote button just pressed, or -1 when there is none.
+int irButton() {
+  if (!IrReceiver.decode()) return -1;
+  int code = IrReceiver.decodedIRData.command;
+  bool stillHeld = IrReceiver.decodedIRData.flags & IRDATA_FLAGS_IS_REPEAT;
+  IrReceiver.resume();
+  return stillHeld ? -1 : code;
+}`;
+
+/** Used until a "set up IR receiver" block is placed: a free pin on each board. */
+function defaultIrPin(): string {
+  const pins = getBoardDefinition(useEditorStore.getState().board).digitalPins;
+  return ['11', '15', 'D5', '4'].find((p) => pins.includes(p)) ?? pins[0] ?? '11';
+}
+
+arduinoGenerator.forBlock['arduino_ir_button'] = function (block, generator) {
+  const g = generator as ArduinoGen;
+  g.definitions_['ir_helper'] = IR_HELPER;
+  const pin = defaultIrPin();
+  g.autoSetup_['ir'] ??= `IrReceiver.begin(${pin});`;
+  setBlockWarning(
+    block,
+    block.workspace.getBlocksByType('arduino_ir_setup').length > 0
+      ? null
+      : `Add "set up IR receiver" to setup and choose its pin. Until then pin ${pin} is used.`,
+    'ir-setup',
+  );
+  return ['irButton()', Order.ATOMIC] as [string, Order];
+};
+
+arduinoGenerator.forBlock['arduino_ir_key'] = function (block) {
+  return [String(block.getFieldValue('KEY')), Order.ATOMIC] as [string, Order];
+};
+
+/** The NeoPixel object for a pin, set up by itself if no setup block does it. */
+function neoObject(generator: CodeGenerator, pin: string, count?: string): string {
+  const g = generator as ArduinoGen;
+  const key = `neo_object_${pin}`;
+  const name = `pixels_${pin.replace(/\W/g, '_')}`;
+  if (count || !g.definitions_[key]) {
+    g.definitions_[key] =
+      `Adafruit_NeoPixel ${name}(${count ?? '16'}, ${pin}, NEO_GRB + NEO_KHZ800);`;
+  }
+  if (count) g.autoSetup_[name] = '';
+  else g.autoSetup_[name] ??= `${name}.begin();`;
+  return name;
+}
+
+const neoBlock =
+  (code: (name: string, block: Block, generator: CodeGenerator) => string) =>
+  (block: Block, generator: CodeGenerator) => {
+    const name = neoObject(generator, block.getFieldValue('PIN') as string);
+    const show = block.getField('SHOW') && block.getFieldValue('SHOW') === 'TRUE';
+    return `${code(name, block, generator)}${show ? `${name}.show();\n` : ''}`;
+  };
+const colourOf = (block: Block, generator: CodeGenerator) =>
+  generator.valueToCode(block, 'COLOUR', Order.NONE) || 'Adafruit_NeoPixel::Color(255, 0, 0)';
+
+arduinoGenerator.forBlock['arduino_neo_setup'] = function (block, generator) {
+  const count = String(block.getFieldValue('COUNT') ?? 16);
+  return `${neoObject(generator, block.getFieldValue('PIN') as string, count)}.begin();\n`;
+};
+arduinoGenerator.forBlock['arduino_neo_set'] = neoBlock((name, block, generator) => {
+  const index = generator.valueToCode(block, 'INDEX', Order.NONE) || '0';
+  return `${name}.setPixelColor(${index}, ${colourOf(block, generator)});\n`;
+});
+arduinoGenerator.forBlock['arduino_neo_fill'] = neoBlock(
+  (name, block, generator) => `${name}.fill(${colourOf(block, generator)});\n`,
+);
+arduinoGenerator.forBlock['arduino_neo_clear'] = neoBlock((name) => `${name}.clear();\n`);
+arduinoGenerator.forBlock['arduino_neo_show'] = neoBlock((name) => `${name}.show();\n`);
+arduinoGenerator.forBlock['arduino_neo_brightness'] = neoBlock(
+  (name, block, generator) =>
+    `${name}.setBrightness(${generator.valueToCode(block, 'LEVEL', Order.NONE) || '50'});\n`,
+);
+
+arduinoGenerator.forBlock['arduino_colour'] = function (block) {
+  return [`Adafruit_NeoPixel::Color(${block.getFieldValue('RGB')})`, Order.ATOMIC] as [
+    string,
+    Order,
+  ];
+};
+arduinoGenerator.forBlock['arduino_colour_rgb'] = function (block, generator) {
+  const [r, g, b] = ['R', 'G', 'B'].map((n) => generator.valueToCode(block, n, Order.NONE) || '0');
+  return [`Adafruit_NeoPixel::Color(${r}, ${g}, ${b})`, Order.ATOMIC] as [string, Order];
+};
+arduinoGenerator.forBlock['arduino_colour_hue'] = function (block, generator) {
+  const raw = block.getFieldValue('UNIT') === 'RAW';
+  const hue = generator.valueToCode(block, 'HUE', raw ? Order.NONE : Order.MULTIPLY) || '0';
+  // The library counts a full circle as 65536; 182 of those make one degree.
+  return [`Adafruit_NeoPixel::ColorHSV(${raw ? hue : `${hue} * 182L`})`, Order.ATOMIC] as [
+    string,
+    Order,
+  ];
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// CLOCK MODULE AND SD CARD
+// ─────────────────────────────────────────────────────────────────────────────
+
+const clockSetup = (
+  chip: string,
+) => `// Starts the clock. If it has lost its time, sets it to when this code was built.
+void clockSetup() {
+  rtc.begin();
+  if (${chip === 'DS3231' ? 'rtc.lostPower()' : '!rtc.isrunning()'}) rtc.adjust(DateTime(F(__DATE__), F(__TIME__)));
+}`;
+
+function needClock(generator: CodeGenerator, chip?: string) {
+  const g = generator as ArduinoGen;
+  if (chip || !g.definitions_['rtc_object']) {
+    g.definitions_['rtc_object'] = `RTC_${chip ?? 'DS1307'} rtc;`;
+    g.definitions_['rtc_setup'] = clockSetup(chip ?? 'DS1307');
+  }
+  if (chip) g.autoSetup_['rtc'] = '';
+  else g.autoSetup_['rtc'] ??= 'clockSetup();';
+}
+
+arduinoGenerator.forBlock['arduino_clock_setup'] = function (block, generator) {
+  needClock(generator, block.getFieldValue('CHIP') as string);
+  return 'clockSetup();\n';
+};
+
+arduinoGenerator.forBlock['arduino_clock_read'] = function (block, generator) {
+  needClock(generator);
+  return [`rtc.now().${block.getFieldValue('PART')}()`, Order.ATOMIC] as [string, Order];
+};
+
+arduinoGenerator.forBlock['arduino_clock_text'] = function (block, generator) {
+  needClock(generator);
+  (generator as ArduinoGen).definitions_['rtc_text'] =
+    `// The time as 09:05:30, or the date as 31/12/2026.
+String clockText(bool date) {
+  char text[] = "hh:mm:ss";
+  char day[] = "DD/MM/YYYY";
+  return String(rtc.now().toString(date ? day : text));
+}`;
+  return [`clockText(${block.getFieldValue('WHAT')})`, Order.ATOMIC] as [string, Order];
+};
+
+arduinoGenerator.forBlock['arduino_clock_set'] = function (block, generator) {
+  needClock(generator);
+  const v = ['YEAR', 'MONTH', 'DAY', 'HOUR', 'MINUTE'].map((n) => Number(block.getFieldValue(n)));
+  return `rtc.adjust(DateTime(${v.join(', ')}, 0));\n`;
+};
+
+function defaultSdPin(): string {
+  const pins = getBoardDefinition(useEditorStore.getState().board).digitalPins;
+  const board = useEditorStore.getState().board;
+  const usual = board.startsWith('arduino:avr:mega') ? ['53'] : ['10', '5', 'D8', '15'];
+  return usual.find((p) => pins.includes(p)) ?? pins[0] ?? '10';
+}
+
+function needSd(generator: CodeGenerator) {
+  const pin = defaultSdPin();
+  (generator as ArduinoGen).autoSetup_['sd'] ??= `SD.begin(${pin});`;
+}
+const fileName = (block: Block) =>
+  `"${String(block.getFieldValue('FILE') ?? '').replace(/["\\/\s]/g, '') || 'LOG.TXT'}"`;
+
+arduinoGenerator.forBlock['arduino_sd_setup'] = function (block, generator) {
+  (generator as ArduinoGen).autoSetup_['sd'] = '';
+  return `SD.begin(${block.getFieldValue('PIN')});\n`;
+};
+
+arduinoGenerator.forBlock['arduino_sd_write'] = function (block, generator) {
+  needSd(generator);
+  (generator as ArduinoGen).definitions_['sd_write'] =
+    `// Adds one line at the end of a file on the SD card.
+void sdWriteLine(const char *name, String text) {
+#if defined(ESP32)
+  File file = SD.open(String("/") + name, FILE_APPEND);
+#else
+  File file = SD.open(name, FILE_WRITE);
+#endif
+  if (!file) return;
+  file.println(text);
+  file.close();
+}`;
+  const value = generator.valueToCode(block, 'VALUE', Order.NONE) || '""';
+  return `sdWriteLine(${fileName(block)}, String(${value}));\n`;
+};
+
+arduinoGenerator.forBlock['arduino_sd_read'] = function (block, generator) {
+  needSd(generator);
+  (generator as ArduinoGen).definitions_['sd_read'] =
+    `// The first 500 letters of a file on the SD card.
+String sdReadFile(const char *name) {
+  String text = "";
+  File file = SD.open(String("/") + name);
+  while (file && file.available() && text.length() < 500) text += (char)file.read();
+  file.close();
+  return text;
+}`;
+  return [`sdReadFile(${fileName(block)})`, Order.ATOMIC] as [string, Order];
+};
+
+arduinoGenerator.forBlock['arduino_sd_delete'] = function (block, generator) {
+  needSd(generator);
+  (generator as ArduinoGen).definitions_['sd_delete'] = `// Removes a file from the SD card.
+void sdDelete(const char *name) {
+  SD.remove(String("/") + name);
+}`;
+  return `sdDelete(${fileName(block)});\n`;
+};
 
 // ─────────────────────────────────────────────────────────────────────────────
 // LCD DISPLAY (I2C — LiquidCrystal_I2C)
@@ -1061,6 +1346,12 @@ function guessType(valueBlock: Block | null): string {
       ['DIVIDE', 'POWER'].includes(b.getFieldValue('OP'))
     ) {
       widen('float');
+    } else if (b.type === 'arduino_dht_read') {
+      widen('float');
+    } else if (b.type === 'arduino_clock_text' || b.type === 'arduino_sd_read') {
+      return 'String';
+    } else if (b.type.startsWith('arduino_colour')) {
+      widen('long');
     } else if (['arduino_pulse_in', 'arduino_millis', 'arduino_ultrasonic_cm'].includes(b.type)) {
       widen('long');
     } else if (b.type === 'arduino_expression') {

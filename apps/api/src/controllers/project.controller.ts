@@ -59,14 +59,15 @@ export const projectIdSchema = z.object({
 
 export const listProjects = catchAsync(async (req: Request, res: Response) => {
   const { search, type, category, boardTarget } = req.query;
-  const projects = await ProjectService.findAll(req.user!.id, {
+  const projects = await ProjectService.findAll(req.user!, {
     search: typeof search === 'string' ? search : undefined,
     type: type === 'BLOCK' || type === 'CODE' ? type : undefined,
     category:
       category === 'HARDWARE' ||
       category === 'SOFTWARE' ||
       category === 'AI' ||
-      category === 'PYTHON'
+      category === 'PYTHON' ||
+      category === 'CIRCUIT'
         ? category
         : undefined,
     boardTarget: typeof boardTarget === 'string' ? boardTarget : undefined,
@@ -75,12 +76,12 @@ export const listProjects = catchAsync(async (req: Request, res: Response) => {
 });
 
 export const getProject = catchAsync(async (req: Request, res: Response) => {
-  const project = await ProjectService.findOne(req.params.id!, req.user!.id);
+  const project = await ProjectService.findOne(req.params.id!, req.user!);
   res.status(200).json({ success: true, data: { project } });
 });
 
 export const createProject = catchAsync(async (req: Request, res: Response) => {
-  const project = await ProjectService.create(req.user!.id, req.body as CreateProjectDto);
+  const project = await ProjectService.create(req.user!, req.body as CreateProjectDto);
   void BadgeService.tryAward(req.user!.id, 'FIRST_PROJECT'); // fire-and-forget
   res.status(201).json({ success: true, data: { project } });
 });
@@ -88,7 +89,7 @@ export const createProject = catchAsync(async (req: Request, res: Response) => {
 export const updateProject = catchAsync(async (req: Request, res: Response) => {
   const project = await ProjectService.update(
     req.params.id!,
-    req.user!.id,
+    req.user!,
     req.body as UpdateProjectDto,
   );
   res.status(200).json({ success: true, data: { project } });
@@ -100,12 +101,12 @@ export const deleteProject = catchAsync(async (req: Request, res: Response) => {
 });
 
 export const getPublicProjects = catchAsync(async (req: Request, res: Response) => {
-  const projects = await ProjectService.findPublic(req.user!.id);
+  const projects = await ProjectService.findPublic(req.user!);
   res.status(200).json({ success: true, data: { projects } });
 });
 
 export const forkProject = catchAsync(async (req: Request, res: Response) => {
-  const project = await ProjectService.fork(req.params.id!, req.user!.id);
+  const project = await ProjectService.fork(req.params.id!, req.user!);
   res.status(201).json({ success: true, data: { project } });
 });
 

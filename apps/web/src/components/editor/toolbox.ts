@@ -10,7 +10,18 @@
  *     If both `colour` and `categorystyle` are present, Blockly silently ignores
  *     `categorystyle` — so only `categorystyle` must appear here.
  */
+import { getBoardDefinition } from '../../lib/boards';
 import { isPythonBoardTarget } from '../../lib/python/targets';
+
+/** The first of these pins the board has, so a new block doesn't start on pin 0 (Serial). */
+const usualPin = (board: string, ...wanted: string[]) => {
+  const pins = getBoardDefinition(board).digitalPins;
+  const PIN = wanted.find((p) => pins.includes(p));
+  return PIN ? { PIN } : {};
+};
+
+/** A number already filled in, which a student can type over. */
+const num = (value: number) => ({ shadow: { type: 'math_number', fields: { NUM: value } } });
 
 export function getToolbox(engineMode: 'hardware' | 'software' | 'python', board = '') {
   const scratchCategories = [
@@ -249,6 +260,7 @@ export function getToolbox(engineMode: 'hardware' | 'software' | 'python', board
           kind: 'block',
           type: 'arduino_program',
         },
+        { kind: 'block', type: 'arduino_statement' },
       ],
     },
     {
@@ -289,6 +301,102 @@ export function getToolbox(engineMode: 'hardware' | 'software' | 'python', board
             VALUE: { shadow: { type: 'math_number', fields: { NUM: 255 } } },
           },
         },
+      ],
+    },
+    {
+      kind: 'category',
+      name: '🔔 Buzzer',
+      colour: '#AD1457',
+      contents: [
+        {
+          kind: 'block',
+          type: 'arduino_tone',
+          fields: usualPin(board, '8', '25', 'D6'),
+          inputs: { FREQ: num(440) },
+        },
+        {
+          kind: 'block',
+          type: 'arduino_tone_for',
+          fields: usualPin(board, '8', '25', 'D6'),
+          inputs: { FREQ: num(440), MS: num(500) },
+        },
+        { kind: 'block', type: 'arduino_no_tone', fields: usualPin(board, '8', '25', 'D6') },
+      ],
+    },
+    {
+      kind: 'category',
+      name: '🌡 Sensors',
+      colour: '#4E6B1F',
+      contents: [
+        { kind: 'label', text: 'Temperature & humidity' },
+        { kind: 'block', type: 'arduino_dht_read', fields: usualPin(board, '2', '4', 'D4') },
+        { kind: 'sep', gap: '32' },
+        { kind: 'label', text: 'Distance' },
+        { kind: 'block', type: 'arduino_ultrasonic_cm' },
+        { kind: 'sep', gap: '32' },
+        { kind: 'label', text: 'IR remote' },
+        { kind: 'block', type: 'arduino_ir_setup', fields: usualPin(board, '11', '15', 'D5') },
+        { kind: 'block', type: 'arduino_ir_button' },
+        { kind: 'block', type: 'arduino_ir_key' },
+      ],
+    },
+    {
+      kind: 'category',
+      name: '🕒 Clock & SD Card',
+      colour: '#1F6F78',
+      contents: [
+        { kind: 'label', text: 'Clock module (RTC)' },
+        { kind: 'block', type: 'arduino_clock_setup' },
+        { kind: 'block', type: 'arduino_clock_text' },
+        { kind: 'block', type: 'arduino_clock_read' },
+        { kind: 'block', type: 'arduino_clock_set' },
+        { kind: 'sep', gap: '32' },
+        { kind: 'label', text: 'SD card' },
+        {
+          kind: 'block',
+          type: 'arduino_sd_setup',
+          fields: board.includes(':mega') ? { PIN: '53' } : usualPin(board, '10', '5', 'D8'),
+        },
+        { kind: 'block', type: 'arduino_sd_write', inputs: { VALUE: num(1) } },
+        { kind: 'block', type: 'arduino_sd_read' },
+        { kind: 'block', type: 'arduino_sd_delete' },
+      ],
+    },
+    {
+      kind: 'category',
+      name: '🌈 NeoPixel Lights',
+      colour: '#7B3FA0',
+      contents: [
+        { kind: 'block', type: 'arduino_neo_setup', fields: usualPin(board, '6', '13', 'D2') },
+        {
+          kind: 'block',
+          type: 'arduino_neo_set',
+          fields: usualPin(board, '6', '13', 'D2'),
+          inputs: { INDEX: num(0), COLOUR: { shadow: { type: 'arduino_colour' } } },
+        },
+        {
+          kind: 'block',
+          type: 'arduino_neo_fill',
+          fields: usualPin(board, '6', '13', 'D2'),
+          inputs: { COLOUR: { shadow: { type: 'arduino_colour' } } },
+        },
+        { kind: 'block', type: 'arduino_neo_clear', fields: usualPin(board, '6', '13', 'D2') },
+        {
+          kind: 'block',
+          type: 'arduino_neo_brightness',
+          fields: usualPin(board, '6', '13', 'D2'),
+          inputs: { LEVEL: num(80) },
+        },
+        { kind: 'block', type: 'arduino_neo_show', fields: usualPin(board, '6', '13', 'D2') },
+        { kind: 'sep', gap: '32' },
+        { kind: 'label', text: 'Colours' },
+        { kind: 'block', type: 'arduino_colour' },
+        {
+          kind: 'block',
+          type: 'arduino_colour_rgb',
+          inputs: { R: num(255), G: num(0), B: num(100) },
+        },
+        { kind: 'block', type: 'arduino_colour_hue', inputs: { HUE: num(120) } },
       ],
     },
     {
@@ -719,8 +827,12 @@ export function getToolbox(engineMode: 'hardware' | 'software' | 'python', board
     '🌊 Analog & PWM',
     '📡 Serial Monitor',
     '💬 Text',
+    '🌡 Sensors',
+    '🔔 Buzzer',
     '⚙️ Servo Motor',
+    '🌈 NeoPixel Lights',
     '📺 Display',
+    '🕒 Clock & SD Card',
     '📷 ESP32-CAM',
     '🤖 My AI Model',
     '🛠 My Blocks',
@@ -747,7 +859,6 @@ function getPythonCategories(
 ): unknown[] {
   const shared = (name: string) => sharedCategories.find((c) => c.name === name)!;
   const text = (value: string) => ({ shadow: { type: 'text', fields: { TEXT: value } } });
-  const num = (value: number) => ({ shadow: { type: 'math_number', fields: { NUM: value } } });
 
   const textCategory = shared('💬 Text');
   return [

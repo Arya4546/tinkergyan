@@ -74,7 +74,7 @@ install_lib() {
 
 install_libs() {
   "$CLI" lib update-index || true
-  for lib in "Servo" "ESP32Servo" "Adafruit NeoPixel" "DHT sensor library" "LiquidCrystal" "LiquidCrystal_I2C" "Adafruit BusIO" "Adafruit GFX Library" "Adafruit SSD1306" "NewPing"; do
+  for lib in "Servo" "ESP32Servo" "Adafruit NeoPixel" "DHT sensor library" "LiquidCrystal" "LiquidCrystal_I2C" "Adafruit BusIO" "Adafruit GFX Library" "Adafruit SSD1306" "NewPing" "Keypad" "Stepper" "IRremote" "PulseSensor Playground" "RTClib" "SD"; do
     install_lib "$lib" || echo "Library $lib install failed — sketches using it will not compile"
   done
 }

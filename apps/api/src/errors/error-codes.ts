@@ -2,6 +2,7 @@ export type ErrorCode =
   | 'VALIDATION_ERROR'
   | 'UNAUTHORIZED'
   | 'FORBIDDEN'
+  | 'FEATURE_DISABLED'
   | 'RESOURCE_NOT_FOUND'
   | 'CONFLICT'
   | 'RATE_LIMITED'
@@ -9,4 +10,3 @@ export type ErrorCode =
   | 'COMPILE_TIMEOUT'
   | 'COMPILE_QUEUE_FULL'
   | 'INTERNAL_ERROR';
-

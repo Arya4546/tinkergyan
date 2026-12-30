@@ -29,6 +29,7 @@ model User {
   userBadges           UserBadge[]
   preferences          UserPreferences?
   projectReports       ProjectReport[]
+  featureGrants        FeatureGrant[]
 
   @@index([xp(sort: Desc)])
   @@map("users")
@@ -238,4 +239,50 @@ enum Theme {
   LIGHT
   DARK
   SYSTEM
+}
+
+/// Who may use an optional feature (e.g. the circuit simulator).
+/// No row = the feature's defaultMode in feature.service.ts.
+model FeatureFlag {
+  key       String      @id
+  mode      FeatureMode
+  updatedAt DateTime    @updatedAt
+
+  @@map("feature_flags")
+}
+
+/// Users picked by the super admin. Only used while the feature is SELECTED,
+/// but kept in the other modes so switching back restores the same list.
+model FeatureGrant {
+  featureKey String
+  userId     String
+  createdAt  DateTime @default(now())
+
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([featureKey, userId])
+  @@index([userId])
+  @@map("feature_grants")
+}
+
+/// History of who changed a feature. Plain text on purpose: it must outlive
+/// the accounts it mentions.
+model FeatureAudit {
+  id         String   @id @default(cuid())
+  featureKey String
+  actorName  String
+  action     String
+  createdAt  DateTime @default(now())
+
+  @@index([featureKey, createdAt(sort: Desc)])
+  @@map("feature_audits")
+}
+
+enum FeatureMode {
+  /// Nobody except the super admin.
+  OFF
+  /// Only users with a FeatureGrant.
+  SELECTED
+  /// Everyone, including accounts created later.
+  ALL
 }

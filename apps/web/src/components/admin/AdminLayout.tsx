@@ -9,6 +9,7 @@ import {
   Moon,
   ShieldCheck,
   Sun,
+  ToggleRight,
   Users,
 } from 'lucide-react';
 import { useAuthStore } from '../../stores/auth.store';
@@ -19,6 +20,7 @@ const NAV = [
   { to: '/admin/users', label: 'Users', icon: Users, end: false },
   { to: '/admin/projects', label: 'Projects', icon: FolderCode, end: false },
   { to: '/admin/reports', label: 'Reports', icon: Flag, end: false },
+  { to: '/admin/features', label: 'Features', icon: ToggleRight, end: false },
 ];
 
 export function AdminLayout() {

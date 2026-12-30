@@ -55,6 +55,24 @@ export const ARDUINO_CONSTANTS = new Set([
 
 /** Pin names that aren't variables when converting (ESP8266 NodeMCU D0–D8). */
 const BOARD_PIN_NAMES = /^D[0-8]$/;
+/** Functions the clock and SD card blocks bring along. */
+const CLOCK_SD_HELPERS = ['clockSetup', 'clockText', 'sdWriteLine', 'sdReadFile', 'sdDelete'];
+const CLOCK_PARTS = ['hour', 'minute', 'second', 'day', 'month', 'year', 'dayOfTheWeek'];
+/** The codes the "IR button" block lists (IR_BUTTONS in arduino-blocks.ts). */
+const IR_CODES = new Set('22 12 24 94 8 28 90 66 82 74 69 71 68 64 25 67 7 21 9 13'.split(' '));
+/** The colours the NeoPixel colour block lists (NEO_COLOURS in arduino-blocks.ts). */
+const NAMED_COLOURS = new Set([
+  '255, 0, 0',
+  '255, 80, 0',
+  '255, 180, 0',
+  '0, 255, 0',
+  '0, 255, 255',
+  '0, 0, 255',
+  '150, 0, 255',
+  '255, 0, 100',
+  '255, 255, 255',
+  '0, 0, 0',
+]);
 /** What a servo block's pin dropdown can hold. */
 const PIN_NAME = /^(?:\d+|A\d+|D\d+)$/;
 
@@ -337,6 +355,7 @@ export function tokenize(code: string): { tokens: Token[]; comments: CommentInfo
         '&=',
         '|=',
         '^=',
+        '::',
       ].includes(twoChars)
     ) {
       tokens.push({ type: 'OPERATOR', value: twoChars, line, col });
@@ -400,6 +419,12 @@ class Parser {
   private servoHelpers = new Map<string, 'write' | 'sweep' | 'spin'>();
   /** LCD objects declared in the sketch (`LiquidCrystal_I2C` / `LiquidCrystal`) → config. */
   private lcdConfigs = new Map<string, { addr: string; size: string }>();
+  /** DHT and NeoPixel objects declared in the sketch → their constructor arguments. */
+  private partObjects = new Map<string, { type: string; args: string[] }>();
+  /** Variables that hold the remote's last button. */
+  private irVariables = new Set<string>();
+  /** Functions the sketch itself defines. Any other call has no block. */
+  private ownFunctions = new Set<string>();
   /** OLED objects declared in the sketch (`Adafruit_SSD1306`) → config. */
   private oledConfigs = new Map<string, { size: string }>();
 
@@ -473,6 +498,8 @@ class Parser {
     this.scanServos();
     this.scanLcds();
     this.scanOleds();
+    this.scanParts();
+    this.scanFunctions();
 
     while (!this.check('EOF')) {
       const t = this.peek();
@@ -489,7 +516,7 @@ class Parser {
       try {
         if (this.isServoHelperDefinition() || this.isCamHelperDefinition()) {
           this.skipFunction();
-        } else if (this.isLcdDeclaration()) {
+        } else if (this.isLcdDeclaration() || this.isPartDeclaration()) {
           this.skipLcdDeclaration();
         } else if (this.isFunctionDeclaration()) {
           const fnXml = this.parseFunction();
@@ -523,6 +550,7 @@ class Parser {
         !this.servoPins.has(v) &&
         !this.lcdConfigs.has(v) &&
         !this.oledConfigs.has(v) &&
+        !this.partObjects.has(v) &&
         !BOARD_PIN_NAMES.test(v),
     );
 
@@ -691,9 +719,11 @@ class Parser {
     const t = this.tokens[this.current];
     const name = this.tokens[this.current + 1];
     return (
-      (t?.value === 'void' || t?.value === 'int') &&
+      (t?.value === 'void' || t?.value === 'int' || t?.value === 'String') &&
       !!name &&
-      (name.value === 'camInit' || name.value === 'camCaptureBytes' || name.value === 'camFlash')
+      ['camInit', 'camCaptureBytes', 'camFlash', 'irButton', ...CLOCK_SD_HELPERS].includes(
+        name.value,
+      )
     );
   }
 
@@ -761,6 +791,84 @@ class Parser {
       const size = args[1] === '32' ? '128x32' : '128x64';
       this.oledConfigs.set(nameTok.value, { size });
     }
+  }
+
+  /** `DHT dht(2, DHT11);` and `Adafruit_NeoPixel strip(16, 6, NEO_GRB + NEO_KHZ800);` */
+  private scanParts(): void {
+    const tk = this.tokens;
+    for (let i = 0; i + 2 < tk.length; i++) {
+      const type = tk[i]!.value;
+      const isClock = type === 'RTC_DS1307' || type === 'RTC_DS3231';
+      if (!isClock && type !== 'DHT' && type !== 'Adafruit_NeoPixel') continue;
+      const name = tk[i + 1]!;
+      if (name.type !== 'IDENTIFIER') continue;
+      if (isClock) {
+        if (tk[i + 2]!.value === ';') this.partObjects.set(name.value, { type, args: [] });
+        continue;
+      }
+      let j = i + 2;
+      // The older way: Adafruit_NeoPixel strip = Adafruit_NeoPixel(16, 6, …);
+      if (tk[j]?.value === '=' && tk[j + 1]?.value === type) j += 2;
+      if (tk[j]?.value !== '(') continue;
+      const args = [''];
+      for (j++; j < tk.length && tk[j]!.value !== ')' && tk[j]!.value !== ';'; j++) {
+        if (tk[j]!.value === ',') args.push('');
+        else args[args.length - 1] += tk[j]!.value;
+      }
+      // Lights with another colour order have no block.
+      const usual = [undefined, 'NEO_GRB+NEO_KHZ800', 'NEO_KHZ800+NEO_GRB', 'NEO_GRB'];
+      if (type === 'Adafruit_NeoPixel' && !usual.includes(args[2])) continue;
+      this.partObjects.set(name.value, { type, args });
+    }
+  }
+
+  private isPartDeclaration(): boolean {
+    const name = this.tokens[this.current + 1]?.value;
+    const part = name === undefined ? undefined : this.partObjects.get(name);
+    return part !== undefined && part.type === this.peek().value;
+  }
+
+  private scanFunctions(): void {
+    const tk = this.tokens;
+    let depth = 0;
+    for (let i = 0; i + 2 < tk.length; i++) {
+      if (tk[i + 1]!.value === '=' && tk[i + 2]!.value === 'irButton') {
+        this.irVariables.add(tk[i]!.value);
+      }
+      if (tk[i]!.value === '{') depth++;
+      else if (tk[i]!.value === '}') depth--;
+      else if (
+        depth === 0 &&
+        (tk[i]!.type === 'KEYWORD' || tk[i]!.type === 'IDENTIFIER') &&
+        tk[i + 1]!.type === 'IDENTIFIER' &&
+        tk[i + 2]!.value === '('
+      ) {
+        this.ownFunctions.add(tk[i + 1]!.value);
+      }
+    }
+  }
+
+  /** The C++ of some tokens, for a block that keeps it as typed. */
+  private textOf(from: number, to: number): string {
+    let out = '';
+    let before: Token | undefined;
+    for (const t of this.tokens.slice(from, to)) {
+      const text =
+        t.type === 'STRING' ? `"${t.value}"` : t.type === 'CHAR' ? `'${t.value}'` : t.value;
+      const isWord = (x: Token | undefined) =>
+        x !== undefined && !['PUNCTUATION', 'OPERATOR'].includes(x.type);
+      const isOperator = (x: Token | undefined) =>
+        x?.type === 'OPERATOR' && !['!', '::', '~'].includes(x.value);
+      const space =
+        before !== undefined &&
+        ((isWord(before) && isWord(t)) ||
+          isOperator(before) ||
+          isOperator(t) ||
+          before.value === ',');
+      out += (space ? ' ' : '') + text;
+      before = t;
+    }
+    return out;
   }
 
   private isLcdDeclaration(): boolean {
@@ -1357,7 +1465,7 @@ class Parser {
     let xml = this.parseComparison(inExpression);
     while (this.check('OPERATOR', '==') || this.check('OPERATOR', '!=')) {
       const op = this.advance().value;
-      const rightXml = this.parseComparison(inExpression);
+      const rightXml = this.irKey(xml, this.parseComparison(inExpression));
       const blockOp = op === '==' ? 'EQ' : 'NEQ';
       xml = `<block type="logic_compare">
         <field name="OP">${blockOp}</field>
@@ -1366,6 +1474,17 @@ class Parser {
       </block>`;
     }
     return xml;
+  }
+
+  /** Comparing with a remote's button: show its name instead of a bare number. */
+  private irKey(left: string, right: string): string {
+    const code = /^<block type="math_number"><field name="NUM">(\d+)<\/field><\/block>$/.exec(
+      right,
+    );
+    if (!code || !IR_CODES.has(code[1]!)) return right;
+    const name = /^<block type="variables_get">\s*<field name="VAR"[^>]*>([^<]+)</.exec(left)?.[1];
+    if (!left.includes('arduino_ir_button') && !(name && this.irVariables.has(name))) return right;
+    return `<block type="arduino_ir_key"><field name="KEY">${code[1]}</field></block>`;
   }
 
   private parseComparison(inExpression = false): string {
@@ -1527,6 +1646,16 @@ class Parser {
       let name = t.value;
       this.advance();
 
+      const clock = this.clockRead(name);
+      if (clock !== null) return clock;
+
+      if (this.check('OPERATOR', '::')) {
+        this.advance();
+        const member = this.consume('IDENTIFIER', undefined, 'Expected a name after ::').value;
+        if (this.check('PUNCTUATION', '(')) return this.parseMethodCall(name, member, inExpression);
+        name = `${name}::${member}`;
+      }
+
       if (this.check('PUNCTUATION', '.')) {
         this.advance(); // consume '.'
         const memberToken = this.consume('IDENTIFIER', undefined, 'Expected member name after dot');
@@ -1560,6 +1689,7 @@ class Parser {
   }
 
   private parseFunctionCall(name: string, inExpression = false): string {
+    const start = this.current - 1;
     this.consume('PUNCTUATION', '(');
     const args: string[] = [];
     while (!this.check('PUNCTUATION', ')')) {
@@ -1702,6 +1832,35 @@ class Parser {
       return `<block type="arduino_cam_deinit"></block>`;
     }
 
+    if ((name === 'tone' || name === 'noTone') && !inExpression) {
+      const pin = this.pinName(this.getLiteralValue(args[0]));
+      if (pin && name === 'noTone') {
+        return `<block type="arduino_no_tone"><field name="PIN">${escapeXml(pin)}</field></block>`;
+      }
+      if (pin && args[1]) {
+        return `<block type="${args[2] ? 'arduino_tone_for' : 'arduino_tone'}">
+          <field name="PIN">${escapeXml(pin)}</field>
+          <value name="FREQ">${args[1]}</value>
+          ${args[2] ? `<value name="MS">${args[2]}</value>` : ''}
+        </block>`;
+      }
+    }
+
+    const helper = this.clockOrSd(name, args, inExpression);
+    if (helper !== null) return helper;
+
+    if (name === 'irButton' && args.length === 0) {
+      return `<block type="arduino_ir_button"></block>`;
+    }
+
+    // Something from Arduino or a library that has no block: keep the C++ itself.
+    if (!this.ownFunctions.has(name)) {
+      const text = escapeXml(this.textOf(start, this.current));
+      return inExpression
+        ? `<block type="arduino_expression"><field name="EXPR">${text}</field></block>`
+        : `<block type="arduino_statement"><field name="CODE">${text}</field></block>`;
+    }
+
     const standardFunctions = new Set([
       'pinMode',
       'digitalWrite',
@@ -1766,6 +1925,9 @@ class Parser {
         return `<block type="arduino_serial_read"></block>`;
       }
     }
+
+    const partXml = this.partMethod(objName, methodName, args, inExpression);
+    if (partXml !== null) return partXml;
 
     if (this.servoPins.has(objName) && !inExpression) {
       if (methodName === 'attach') return '';
@@ -1892,6 +2054,151 @@ class Parser {
     </block>`;
   }
 
+  /** The helper functions of the clock and SD card blocks. */
+  private clockOrSd(name: string, args: string[], inExpression: boolean): string | null {
+    if (!CLOCK_SD_HELPERS.includes(name)) return null;
+    const file = /^<block type="text"><field name="TEXT">([^<]*)</.exec(args[0] ?? '')?.[1];
+    const field = `<field name="FILE">${file}</field>`;
+    if (inExpression) {
+      if (name === 'clockText') {
+        const date = (args[0] ?? '').includes('>TRUE<');
+        return `<block type="arduino_clock_text"><field name="WHAT">${date}</field></block>`;
+      }
+      if (name === 'sdReadFile' && file) return `<block type="arduino_sd_read">${field}</block>`;
+      return null;
+    }
+    if (name === 'clockSetup') {
+      const chip = [...this.partObjects.values()].find((p) => p.type.startsWith('RTC_'))?.type;
+      return `<block type="arduino_clock_setup"><field name="CHIP">${(chip ?? 'RTC_DS1307').slice(4)}</field></block>`;
+    }
+    if (name === 'sdDelete' && file) return `<block type="arduino_sd_delete">${field}</block>`;
+    if (name === 'sdWriteLine' && file && args[1]) {
+      return `<block type="arduino_sd_write">${field}<value name="VALUE">${args[1]}</value></block>`;
+    }
+    return null;
+  }
+
+  /** `rtc.now().hour()`, with `rtc` already read. */
+  private clockRead(name: string): string | null {
+    if (!this.partObjects.get(name)?.type.startsWith('RTC_')) return null;
+    const next = this.tokens.slice(this.current, this.current + 8).map((t) => t.value);
+    const part = next[5] ?? '';
+    const fits = next.map((v, i) => (i === 5 ? '*' : v)).join('') === '.now().*()';
+    if (!fits || !CLOCK_PARTS.includes(part)) return null;
+    this.current += 8;
+    return `<block type="arduino_clock_read"><field name="PART">${part}</field></block>`;
+  }
+
+  /** Calls on DHT, NeoPixel and IR objects. Null when there is no block for it. */
+  private partMethod(
+    obj: string,
+    method: string,
+    args: string[],
+    inExpression: boolean,
+  ): string | null {
+    const part = this.partObjects.get(obj);
+
+    if (obj === 'IrReceiver' && method === 'begin' && !inExpression) {
+      const pin = this.pinName(this.getLiteralValue(args[0]));
+      return pin && `<block type="arduino_ir_setup"><field name="PIN">${pin}</field></block>`;
+    }
+
+    if (obj === 'SD' && method === 'begin' && !inExpression && args.length < 2) {
+      const pin = args[0] ? this.pinName(this.getLiteralValue(args[0])) : '10';
+      return pin && `<block type="arduino_sd_setup"><field name="PIN">${pin}</field></block>`;
+    }
+
+    if (part?.type.startsWith('RTC_') && method === 'adjust' && !inExpression) {
+      const at = /<field name="EXPR">DateTime\((\d+(?:, \d+){5})\)</.exec(args[0] ?? '');
+      if (!at) return null;
+      const v = at[1]!.split(', ');
+      if (v[5] !== '0') return null;
+      const names = ['YEAR', 'MONTH', 'DAY', 'HOUR', 'MINUTE'];
+      return `<block type="arduino_clock_set">${names.map((n, i) => `<field name="${n}">${v[i]}</field>`).join('')}</block>`;
+    }
+
+    if (part?.type === 'DHT') {
+      const pin = this.pinName(part.args[0] ?? null);
+      const model = this.variableValues.get(part.args[1] ?? '') ?? part.args[1] ?? '';
+      if (!pin || !/^DHT(11|22)$/.test(model)) return null;
+      if (method === 'begin' && !inExpression) return ''; // the blocks do this
+      const fahrenheit = args.length === 1 && args[0]!.includes('>TRUE<');
+      const what =
+        method === 'readHumidity' && args.length === 0
+          ? 'H'
+          : method === 'readTemperature' && (args.length === 0 || fahrenheit)
+            ? fahrenheit
+              ? 'F'
+              : 'C'
+            : null;
+      return (
+        what &&
+        `<block type="arduino_dht_read"><field name="WHAT">${what}</field><field name="MODEL">${model}</field><field name="PIN">${pin}</field></block>`
+      );
+    }
+
+    if (part?.type === 'Adafruit_NeoPixel' || obj === 'Adafruit_NeoPixel') {
+      if (method === 'Color' && args.length === 3) return this.colourXml(args);
+      if (method === 'ColorHSV' && args.length === 1) {
+        // "x * 182" is what the block writes for degrees.
+        const degrees =
+          /^<block type="math_arithmetic">\s*<field name="OP">MULTIPLY<\/field>\s*<value name="A">([\s\S]*)<\/value>\s*<value name="B"><block type="math_number"><field name="NUM">182<\/field><\/block><\/value>\s*<\/block>$/.exec(
+            args[0]!,
+          );
+        return `<block type="arduino_colour_hue"><field name="UNIT">${degrees ? 'DEG' : 'RAW'}</field><value name="HUE">${degrees ? degrees[1]! : args[0]!}</value></block>`;
+      }
+    }
+
+    if (part?.type === 'Adafruit_NeoPixel' && !inExpression) {
+      const pin = this.pinName(part.args[1] ?? null);
+      const count = this.variableValues.get(part.args[0] ?? '') ?? part.args[0] ?? '';
+      if (!pin || !/^\d+$/.test(count)) return null;
+      const make = (kind: string, inner = '', shows = true) =>
+        `<block type="arduino_neo_${kind}"><field name="PIN">${pin}</field>${shows ? '<field name="SHOW">FALSE</field>' : ''}${inner}</block>`;
+      const value = (name: string, xml: string) => `<value name="${name}">${xml}</value>`;
+      if (method === 'begin') return make('setup', `<field name="COUNT">${count}</field>`, false);
+      if (method === 'show') return make('show', '', false);
+      if (method === 'clear') return make('clear');
+      if (method === 'setBrightness' && args[0]) {
+        return make('brightness', value('LEVEL', args[0]), false);
+      }
+      if (method === 'fill' && args.length === 1) return make('fill', value('COLOUR', args[0]!));
+      if (method === 'setPixelColor' && (args.length === 2 || args.length === 4)) {
+        const colour = args.length === 2 ? args[1]! : this.colourXml(args.slice(1));
+        return make('set', value('INDEX', args[0]!) + value('COLOUR', colour));
+      }
+    }
+    return null;
+  }
+
+  private colourXml(rgb: string[]): string {
+    const plain = rgb.map(
+      (xml) => /^<block type="math_number"><field name="NUM">(\d+)</.exec(xml)?.[1],
+    );
+    const named = plain.join(', ');
+    if (NAMED_COLOURS.has(named)) {
+      return `<block type="arduino_colour"><field name="RGB">${named}</field></block>`;
+    }
+    return `<block type="arduino_colour_rgb">${['R', 'G', 'B'].map((n, i) => `<value name="${n}">${rgb[i]}</value>`).join('')}</block>`;
+  }
+
+  /** "Set a light" directly followed by "show" is one block with "show now" ticked. */
+  private coalesceNeoBlocks(blocks: BlockXml[]): BlockXml[] {
+    const out: BlockXml[] = [];
+    for (const b of blocks) {
+      const pin = /^<block type="arduino_neo_show"><field name="PIN">([^<]+)</.exec(b.rawXml ?? '');
+      const before = out[out.length - 1];
+      const waiting = `<field name="PIN">${pin?.[1]}</field><field name="SHOW">FALSE</field>`;
+      if (pin && !b.comment && before?.rawXml?.includes(waiting)) {
+        out[out.length - 1] = {
+          ...before,
+          rawXml: before.rawXml.replace(waiting, waiting.replace('FALSE', 'TRUE')),
+        };
+      } else out.push(b);
+    }
+    return out;
+  }
+
   private getLiteralValue(xml: string | undefined): string | null {
     if (!xml) return null;
     let match = xml.match(/<field name="NUM">([^<]+)<\/field>/);
@@ -2015,7 +2322,7 @@ class Parser {
   }
 
   private statementsToXml(blocks: BlockXml[]): string {
-    const merged = this.coalesceLcdBlocks(blocks);
+    const merged = this.coalesceNeoBlocks(this.coalesceLcdBlocks(blocks));
     if (merged.length === 0) return '';
     let xml = '';
     for (let i = merged.length - 1; i >= 0; i--) {

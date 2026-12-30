@@ -209,6 +209,12 @@ export const MonacoEditor = forwardRef<MonacoEditorHandle, MonacoEditorProps>(
         window.matchMedia('(prefers-color-scheme: dark)').matches);
     const monacoTheme = isDark ? 'tinkergyan-dark' : 'tinkergyan-light';
 
+    // The editor may have asked for this theme before it was defined above, and
+    // Monaco then falls back to plain white. Ask again once it exists.
+    useEffect(() => {
+      monaco?.editor.setTheme(monacoTheme);
+    }, [monaco, monacoTheme]);
+
     return (
       <div className={`w-full h-full ${className}`}>
         <Editor

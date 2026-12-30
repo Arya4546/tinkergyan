@@ -10,9 +10,33 @@ import { prisma } from '../lib/prisma';
 import type { ProjectType } from '@prisma/client';
 import { Prisma } from '@prisma/client';
 import { publicName, stripPrivateMedia } from '../utils/public-privacy';
+import { FeatureService } from './feature.service';
+import type { User } from '@prisma/client';
 
 /** boardTarget prefix of Python projects that run on a board, e.g. 'python-esp32'. */
 export const PYTHON_BOARD_PREFIX = 'python-';
+
+/** boardTarget of circuit simulator projects. */
+export const CIRCUIT_TARGET = 'circuit';
+
+type Viewer = Pick<User, 'id' | 'role'>;
+
+/** Circuit projects can only be used while the simulator is on for this person. */
+async function assertCanUse(viewer: Viewer, boardTarget: string): Promise<void> {
+  if (boardTarget === CIRCUIT_TARGET) {
+    await FeatureService.assertAccess(viewer, 'circuit_simulator');
+  }
+}
+
+/** True when a saved blockState still holds the circuit drawing. */
+function hasCircuit(blockState: string): boolean {
+  try {
+    const parsed = JSON.parse(blockState) as { circuit?: unknown } | null;
+    return typeof parsed?.circuit === 'object' && parsed.circuit !== null;
+  } catch {
+    return false;
+  }
+}
 
 // ─── DTOs ─────────────────────────────────────────────────────────────────────
 
@@ -37,7 +61,7 @@ export interface UpdateProjectDto {
 export interface ListProjectsFilterDto {
   search?: string | undefined;
   type?: 'BLOCK' | 'CODE' | undefined;
-  category?: 'HARDWARE' | 'SOFTWARE' | 'AI' | 'PYTHON' | undefined;
+  category?: 'HARDWARE' | 'SOFTWARE' | 'AI' | 'PYTHON' | 'CIRCUIT' | undefined;
   boardTarget?: string | undefined;
 }
 
@@ -47,8 +71,13 @@ export class ProjectService {
   /**
    * List all projects owned by the requesting user, newest first.
    */
-  static async findAll(userId: string, filter?: ListProjectsFilterDto) {
-    const where: Prisma.ProjectWhereInput = { userId };
+  static async findAll(viewer: Viewer, filter?: ListProjectsFilterDto) {
+    const where: Prisma.ProjectWhereInput = { userId: viewer.id };
+
+    // Kept, but out of sight while the simulator is off for this person.
+    if (!(await FeatureService.hasAccess(viewer, 'circuit_simulator'))) {
+      where.AND = { boardTarget: { not: CIRCUIT_TARGET } };
+    }
 
     if (filter?.search?.trim()) {
       where.title = {
@@ -67,11 +96,13 @@ export class ProjectService {
       // Specific board selected — use it directly (it already implies the category)
       where.boardTarget = filter.boardTarget;
     } else if (filter?.category === 'HARDWARE') {
-      where.boardTarget = { notIn: ['software', 'ai', 'python'] };
+      where.boardTarget = { notIn: ['software', 'ai', 'python', CIRCUIT_TARGET] };
       // Python projects that run on a board ('python-esp32', ...) are Python, not hardware.
       where.NOT = { boardTarget: { startsWith: PYTHON_BOARD_PREFIX } };
     } else if (filter?.category === 'SOFTWARE') {
       where.boardTarget = 'software';
+    } else if (filter?.category === 'CIRCUIT') {
+      where.boardTarget = CIRCUIT_TARGET;
     } else if (filter?.category === 'AI') {
       // AI Studio projects are the ones targeting the 'ai' pseudo-board — the
       // same value HARDWARE excludes above.
@@ -102,7 +133,8 @@ export class ProjectService {
    * Fetch a single project by ID.
    * Throws FORBIDDEN if the project belongs to another user (and is not public).
    */
-  static async findOne(id: string, userId: string) {
+  static async findOne(id: string, viewer: Viewer) {
+    const userId = viewer.id;
     const project = await prisma.project.findUnique({ where: { id } });
 
     if (!project) {
@@ -112,6 +144,8 @@ export class ProjectService {
     if (project.userId !== userId && !project.isPublic) {
       throw new AppError('FORBIDDEN', 'You do not have access to this project', 403);
     }
+
+    await assertCanUse(viewer, project.boardTarget);
 
     // Someone else's public project: hide the owner's webcam pictures.
     if (project.userId !== userId) {
@@ -123,7 +157,9 @@ export class ProjectService {
   /**
    * Create a new project owned by the requesting user.
    */
-  static async create(userId: string, dto: CreateProjectDto) {
+  static async create(viewer: Viewer, dto: CreateProjectDto) {
+    const userId = viewer.id;
+    await assertCanUse(viewer, dto.boardTarget);
     return prisma.project.create({
       data: {
         userId,
@@ -140,11 +176,12 @@ export class ProjectService {
    * Partially update a project.
    * Ownership is verified before any write occurs.
    */
-  static async update(id: string, userId: string, dto: UpdateProjectDto) {
+  static async update(id: string, viewer: Viewer, dto: UpdateProjectDto) {
+    const userId = viewer.id;
     // Verify ownership first — avoids a wasted UPDATE if unauthorized
     const existing = await prisma.project.findUnique({
       where: { id },
-      select: { userId: true },
+      select: { userId: true, boardTarget: true },
     });
 
     if (!existing) {
@@ -152,6 +189,21 @@ export class ProjectService {
     }
     if (existing.userId !== userId) {
       throw new AppError('FORBIDDEN', 'You do not own this project', 403);
+    }
+
+    await assertCanUse(viewer, existing.boardTarget);
+    const isCircuit = existing.boardTarget === CIRCUIT_TARGET;
+    // An older copy of the app opens a circuit in the ordinary block editor,
+    // and saving there would replace the student's circuit with plain blocks.
+    if (
+      (isCircuit && dto.blockState !== undefined && !hasCircuit(dto.blockState)) ||
+      (dto.boardTarget !== undefined && (dto.boardTarget === CIRCUIT_TARGET) !== isCircuit)
+    ) {
+      throw new AppError(
+        'VALIDATION_ERROR',
+        'This is a circuit project. Please update the app to edit it.',
+        400,
+      );
     }
 
     return prisma.project.update({
@@ -190,9 +242,10 @@ export class ProjectService {
   /**
    * Public project gallery — published projects, newest first.
    */
-  static async findPublic(viewerId: string) {
+  static async findPublic(viewer: Viewer) {
+    const canSimulate = await FeatureService.hasAccess(viewer, 'circuit_simulator');
     const projects = await prisma.project.findMany({
-      where: { isPublic: true },
+      where: { isPublic: true, ...(!canSimulate && { boardTarget: { not: CIRCUIT_TARGET } }) },
       orderBy: { createdAt: 'desc' },
       select: {
         id: true,
@@ -208,7 +261,7 @@ export class ProjectService {
     // Students see each other by first name and last initial only.
     return projects.map(({ userId, ...p }) => ({
       ...p,
-      isOwn: userId === viewerId,
+      isOwn: userId === viewer.id,
       user: { ...p.user, name: publicName(p.user.name) },
     }));
   }
@@ -216,12 +269,14 @@ export class ProjectService {
   /**
    * Fork a public project into the current user's account.
    */
-  static async fork(projectId: string, userId: string) {
+  static async fork(projectId: string, viewer: Viewer) {
+    const userId = viewer.id;
     const src = await prisma.project.findUnique({ where: { id: projectId } });
     if (!src) throw new AppError('RESOURCE_NOT_FOUND', 'Project not found', 404);
     if (!src.isPublic && src.userId !== userId) {
       throw new AppError('FORBIDDEN', 'Cannot fork a private project', 403);
     }
+    await assertCanUse(viewer, src.boardTarget);
     return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const copy = await tx.project.create({
         data: {

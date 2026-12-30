@@ -33,6 +33,10 @@ export const ARDUINO_SHIM = `
 #include <chrono>
 #include <thread>
 #include <algorithm>
+#include <cstdio>
+#include <ctime>
+#include <map>
+#include <type_traits>
 
 // ── Constants ────────────────────────────────────────────────────────────
 #define HIGH 1
@@ -70,7 +74,54 @@ export const ARDUINO_SHIM = `
 // ── Types ────────────────────────────────────────────────────────────────
 typedef unsigned char byte;
 typedef bool boolean;
-typedef std::string String;
+// Arduino's String: text that can also be made from numbers.
+class String : public std::string {
+public:
+  String() {}
+  String(const char *s) : std::string(s ? s : "") {}
+  String(const std::string &s) : std::string(s) {}
+  String(char c) : std::string(1, c) {}
+  String(bool b) : std::string(b ? "1" : "0") {}
+  String(float v, int digits = 2) { number(v, digits); }
+  String(double v, int digits = 2) { number(v, digits); }
+  template <typename T, typename = typename std::enable_if<std::is_integral<T>::value>::type>
+  String(T v, int base = 10) {
+    if (base == 10) { assign(std::to_string(v)); return; }
+    unsigned long n = (unsigned long)v;
+    do { insert(begin(), "0123456789abcdef"[n % base]); n /= base; } while (n);
+  }
+  long toInt() const { return std::strtol(c_str(), nullptr, 10); }
+  float toFloat() const { return std::strtof(c_str(), nullptr); }
+  double toDouble() const { return std::strtod(c_str(), nullptr); }
+  char charAt(unsigned int i) const { return i < size() ? (*this)[i] : 0; }
+  void setCharAt(unsigned int i, char c) { if (i < size()) (*this)[i] = c; }
+  bool equals(const String &s) const { return *this == s; }
+  bool equalsIgnoreCase(const String &s) const { String a(*this), b(s); a.toLowerCase(); b.toLowerCase(); return a == b; }
+  bool startsWith(const String &s) const { return compare(0, s.size(), s) == 0; }
+  bool endsWith(const String &s) const { return size() >= s.size() && compare(size() - s.size(), s.size(), s) == 0; }
+  int indexOf(const String &s, unsigned int from = 0) const { size_t i = find(s, from); return i == npos ? -1 : (int)i; }
+  int lastIndexOf(const String &s) const { size_t i = rfind(s); return i == npos ? -1 : (int)i; }
+  String substring(unsigned int from) const { return from >= size() ? String() : String(substr(from)); }
+  String substring(unsigned int from, unsigned int to) const { return from >= size() || to <= from ? String() : String(substr(from, to - from)); }
+  void replace(const String &a, const String &b) {
+    if (a.empty()) return;
+    for (size_t i = 0; (i = find(a, i)) != npos; i += b.size()) std::string::replace(i, a.size(), b);
+  }
+  void remove(unsigned int from, unsigned int count = (unsigned int)-1) { if (from < size()) erase(from, count); }
+  void toUpperCase() { for (char &c : *this) c = std::toupper(c); }
+  void toLowerCase() { for (char &c : *this) c = std::tolower(c); }
+  void trim() {
+    size_t a = find_first_not_of(" \\t\\r\\n"), b = find_last_not_of(" \\t\\r\\n");
+    if (a == npos) clear(); else assign(substr(a, b - a + 1));
+  }
+  template <typename T> bool concat(const T &v) { *this += v; return true; }
+  template <typename T> String &operator+=(const T &v) { append(String(v)); return *this; }
+private:
+  void number(double v, int digits) { char b[64]; std::snprintf(b, sizeof b, "%.*f", digits, v); assign(b); }
+};
+template <typename T> String operator+(const String &a, const T &b) { String r(a); r.append(String(b)); return r; }
+inline String operator+(const String &a, const String &b) { String r(a); r.append(b); return r; }
+inline String operator+(const char *a, const String &b) { String r(a); r.append(b); return r; }
 
 // ── Timing (simulated) ──────────────────────────────────────────────────
 static auto __start_time = std::chrono::steady_clock::now();
@@ -138,8 +189,19 @@ void analogWrite(int pin, int value) {
 }
 
 // ── Serial emulation ────────────────────────────────────────────────────
+#define DEC 10
+#define HEX 16
+#define OCT 8
+#define BIN 2
+
 class SerialClass {
 public:
+  // print(value, HEX) and print(3.14159, 4)
+  template <typename T> void print(T v, int format)   { std::cout << String(v, format); }
+  template <typename T> void println(T v, int format) { std::cout << String(v, format) << std::endl; }
+  size_t write(int c)         { std::cout << (char)c; return 1; }
+  size_t write(const char *s) { std::cout << s; return std::strlen(s); }
+
   void begin(int baud) {
     std::cout << "[SIM] Serial.begin(" << baud << ")" << std::endl;
   }
@@ -224,6 +286,164 @@ public:
   bool attached() {
     return _attached;
   }
+};
+
+// ── Buzzer, DHT, NeoPixel and IR remote ─────────────────────────────────
+inline void tone(int pin, unsigned int hz, unsigned long ms = 0) {
+  std::cout << "[SIM] tone(pin " << pin << ", " << hz << " Hz";
+  if (ms) std::cout << ", " << ms << " ms";
+  std::cout << ")" << std::endl;
+}
+inline void noTone(int pin) { std::cout << "[SIM] noTone(pin " << pin << ")" << std::endl; }
+
+#define DHT11 11
+#define DHT21 21
+#define DHT22 22
+class DHT {
+public:
+  DHT(int, int, int = 0) {}
+  void begin(int = 0) {}
+  // There is no real sensor here: an ordinary room.
+  float readTemperature(bool fahrenheit = false, bool = false) { return fahrenheit ? 77.0f : 25.0f; }
+  float readHumidity(bool = false) { return 50.0f; }
+};
+
+#define NEO_RGB 6
+#define NEO_GRB 82
+#define NEO_KHZ800 0
+class Adafruit_NeoPixel {
+  int _count, _pin;
+public:
+  Adafruit_NeoPixel(int count, int pin = 6, int = 0) : _count(count), _pin(pin) {}
+  void begin() {}
+  void show() { std::cout << "[SIM] NeoPixel.show(pin " << _pin << ")" << std::endl; }
+  void clear() {}
+  void fill(uint32_t = 0, int = 0, int = 0) {}
+  void setBrightness(int) {}
+  void setPixelColor(int, uint32_t) {}
+  void setPixelColor(int, int, int, int) {}
+  int numPixels() { return _count; }
+  static uint32_t Color(int r, int g, int b) {
+    return ((uint32_t)(r & 255) << 16) | ((g & 255) << 8) | (b & 255);
+  }
+  static uint32_t ColorHSV(long hue, int = 255, int = 255) { return (uint32_t)(hue & 65535); }
+  static uint32_t gamma32(uint32_t c) { return c; }
+};
+
+#define IRDATA_FLAGS_IS_REPEAT 1
+struct __SimIrData { int command = 0; int address = 0; int flags = 0; };
+class __SimIrReceiver {
+public:
+  __SimIrData decodedIRData;
+  void begin(int, bool = false) {}
+  bool decode() { return false; }
+  void resume() {}
+};
+__SimIrReceiver IrReceiver;
+
+// ── Clock module and SD card ───────────────────────────────────────────
+class DateTime {
+  std::tm _t = {};
+public:
+  DateTime(long unixTime = 0) { std::time_t t = unixTime; _t = *std::gmtime(&t); }
+  DateTime(int y, int mo, int d, int h = 0, int mi = 0, int s = 0) {
+    _t.tm_year = y - 1900; _t.tm_mon = mo - 1; _t.tm_mday = d; _t.tm_hour = h; _t.tm_min = mi; _t.tm_sec = s;
+    std::mktime(&_t);
+  }
+  DateTime(const char *, const char *) { std::time_t t = std::time(nullptr); _t = *std::localtime(&t); }
+  int year() const { return _t.tm_year + 1900; }
+  int month() const { return _t.tm_mon + 1; }
+  int day() const { return _t.tm_mday; }
+  int hour() const { return _t.tm_hour; }
+  int minute() const { return _t.tm_min; }
+  int second() const { return _t.tm_sec; }
+  int dayOfTheWeek() const { return _t.tm_wday; }
+  long unixtime() const { std::tm t = _t; return (long)timegm(&t); }
+  char *toString(char *text) const {
+    auto put = [&](const char *key, int v) {
+      char b[8]; std::snprintf(b, sizeof b, "%0*d", (int)std::strlen(key), v);
+      if (char *at = std::strstr(text, key)) std::memcpy(at, b, std::strlen(key));
+    };
+    put("YYYY", year()); put("MM", month()); put("DD", day()); put("hh", hour()); put("mm", minute()); put("ss", second());
+    return text;
+  }
+};
+class RTC_DS1307 {
+  long _shift = 0;
+  static long real() { return DateTime("", "").unixtime(); }
+public:
+  bool begin() { return true; }
+  bool isrunning() { return true; }
+  bool lostPower() { return false; }
+  void adjust(const DateTime &t) { _shift = t.unixtime() - real(); }
+  DateTime now() { return DateTime(real() + _shift); }
+  float getTemperature() { return 25.0f; }
+};
+typedef RTC_DS1307 RTC_DS3231;
+
+#define FILE_READ 0
+#define FILE_WRITE 1
+#define FILE_APPEND 2
+static std::map<std::string, std::string> __sd_files;
+class File {
+  std::string _name; size_t _at = 0; bool _ok = false;
+  std::string &data() { return __sd_files[_name]; }
+public:
+  File() {}
+  File(const std::string &name) : _name(name), _ok(true) {}
+  operator bool() const { return _ok; }
+  int available() { return _ok ? (int)(data().size() - std::min(_at, data().size())) : 0; }
+  int read() { return available() ? (unsigned char)data()[_at++] : -1; }
+  bool seek(size_t p) { _at = p; return true; }
+  size_t size() { return _ok ? data().size() : 0; }
+  size_t position() { return _at; }
+  const char *name() { return _name.c_str(); }
+  template <typename T> size_t print(const T &v) { if (_ok) data() += String(v); return 1; }
+  template <typename T> size_t println(const T &v) { print(v); return print("\\r\\n"); }
+  size_t println() { return print("\\r\\n"); }
+  size_t write(int c) { return print((char)c); }
+  void flush() {}
+  void close() { _ok = false; }
+};
+class __SimSd {
+  // One spelling for LOG.TXT, /log.txt and log.txt.
+  static std::string key(const String &name) { String k(name); k.toUpperCase(); return k.startsWith("/") ? k.substr(1) : k; }
+public:
+  bool begin(int = 10) { return true; }
+  bool exists(const String &name) { return __sd_files.count(key(name)) > 0; }
+  bool remove(const String &name) { return __sd_files.erase(key(name)) > 0; }
+  bool mkdir(const String &) { return true; }
+  File open(const String &name, int mode = FILE_READ) {
+    if (mode == FILE_READ && !exists(name)) return File();
+    return File(key(name));
+  }
+};
+__SimSd SD;
+
+// ── PulseSensor Playground: a steady 75 beats per minute ───────────────
+class PulseSensorPlayground {
+  bool _beat = false;
+public:
+  PulseSensorPlayground(int = 1) {}
+  bool begin() { return true; }
+  void analogInput(int, int = 0) {}
+  void blinkOnPulse(int, int = 0) {}
+  void fadeOnPulse(int, int = 0) {}
+  void setThreshold(int, int = 0) {}
+  void setSerial(...) {}
+  void setOutputType(int) {}
+  void outputSample() {}
+  void outputBeat(int = 0) {}
+  void pause() {}
+  void resume() {}
+  bool sawNewSample() { return true; }
+  // Run shows only a few rounds of loop(), so every second round has a beat.
+  bool sawStartOfBeat(int = 0) { _beat = !_beat; return _beat; }
+  bool isInsideBeat(int = 0) { return _beat; }
+  int getBeatsPerMinute(int = 0) { return 75; }
+  int getInterBeatIntervalMs(int = 0) { return 800; }
+  int getPulseAmplitude(int = 0) { return 200; }
+  int getLatestSample(int = 0) { return _beat ? 700 : 500; }
 };
 
 // ── Wire (I2C) & LCD emulation ──────────────────────────────────────────
@@ -659,6 +879,40 @@ export function isArduinoSketch(code: string): boolean {
  * - Arduino sketches get the shim prepended and #include <Arduino.h> stripped.
  * - Standard C++ code is passed through as-is.
  */
+/**
+ * Arduino lets a sketch call a function written further down: the IDE declares
+ * them all first. Do the same, on the line of the first function so that line
+ * numbers in error messages stay right.
+ */
+export function declareFunctions(code: string): string {
+  // Same length without comments, text and nested code, so positions still match.
+  const blank = (s: string) => s.replace(/[^\n]/g, ' ');
+  const plain = code
+    .replace(/\/\/.*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])+'/g, blank)
+    .replace(/^[ \t]*#(?:.*\\\n)*.*/gm, blank);
+  let depth = 0;
+  let top = '';
+  for (const c of plain) {
+    if (c === '}') depth--;
+    top += depth === 0 || c === '\n' ? c : ' ';
+    if (c === '{') depth++;
+  }
+  const found: string[] = [];
+  let first = -1;
+  const definition =
+    /^[ \t]*((?:[A-Za-z_][\w:]*(?:<[\w:, ]*>)?[ \t*&]+)+)([A-Za-z_]\w*)[ \t]*\(([^(){};=]*)\)\s*\{/gm;
+  for (const m of top.matchAll(definition)) {
+    const [, type = '', name = '', args = ''] = m;
+    if (/\b(?:template|struct|class|enum|union|namespace|else|return|new)\b/.test(type)) continue;
+    // `template <class T>` on the line above belongs to this function.
+    if (/>\s*$/.test(top.slice(0, m.index))) continue;
+    if (first < 0) first = m.index;
+    if (name !== 'setup' && name !== 'loop') found.push(`${type.trim()} ${name}(${args.trim()});`);
+  }
+  if (found.length === 0) return code;
+  return `${code.slice(0, first)}${found.join(' ').replace(/\s+/g, ' ')} ${code.slice(first)}`;
+}
+
 export function prepareForWandbox(code: string): { code: string; isArduino: boolean } {
   const isArduino = isArduinoSketch(code);
 
@@ -678,11 +932,15 @@ export function prepareForWandbox(code: string): { code: string; isArduino: bool
     /^\s*#include\s*[<"](?:Adafruit_SSD1306|Adafruit_GFX)\.h[>"]\s*$/gm,
     '',
   );
+  cleaned = cleaned.replace(
+    /^\s*#include\s*[<"](?:DHT\.h|Adafruit_NeoPixel\.h|IRremote\.hpp|IRremote\.h|PulseSensorPlayground\.h|RTClib\.h|SD\.h|SPI\.h)[>"]\s*$/gm,
+    '',
+  );
   cleaned = cleaned.replace(/^\s*#include\s*[<"]esp_camera\.h[>"]\s*$/gm, '');
   // Strip any duplicate main() that might conflict
   // (the shim already provides main)
 
-  return { code: ARDUINO_SHIM + cleaned, isArduino: true };
+  return { code: ARDUINO_SHIM + declareFunctions(cleaned), isArduino: true };
 }
 
 /**

@@ -8,6 +8,7 @@
  *
  * The compile() function auto-selects the strategy based on env config.
  */
+import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
@@ -103,6 +104,31 @@ function parseArduinoErrors(stderr: string, sketchFile: string): CompileError[] 
   return results;
 }
 
+// ─── Missing libraries ────────────────────────────────────────────────────────
+
+/** `x.ino:4:10: fatal error: Foo.h: No such file or directory` */
+const MISSING_HEADER_RE =
+  /(?:^|[/\s])[^\s:]+:(\d+):(\d+): fatal error: ([\w./+-]+): No such file or directory/m;
+
+/**
+ * Says which library is missing, in words. It is never the student's fault
+ * unless the name is misspelt, so the message names both possibilities.
+ */
+export function missingLibraryError(stderr: string, where: 'run' | 'build'): CompileError | null {
+  const m = MISSING_HEADER_RE.exec(stderr);
+  if (!m) return null;
+  const name = m[3]!.replace(/\.(h|hpp)$/, '');
+  return {
+    line: parseInt(m[1]!, 10),
+    column: parseInt(m[2]!, 10),
+    severity: 'error',
+    message:
+      where === 'run'
+        ? `Run cannot imitate the library "${name}". Connect your board and use Upload instead, or check the spelling of ${m[3]}.`
+        : `The library "${name}" is not installed on Tinkergyan. Check the spelling of ${m[3]}, or ask your teacher to have it added.`,
+  };
+}
+
 // ─── 1. Wandbox (remote C++ compile + run) ────────────────────────────────────
 
 const WANDBOX_COMPILE_URL = 'https://wandbox.org/api/compile.json';
@@ -131,6 +157,17 @@ class WandboxUnavailableError extends Error {
   constructor(readonly reason: string) {
     super(reason);
     this.name = 'WandboxUnavailableError';
+  }
+}
+
+/**
+ * No answer in time. Usually the service is slow; a program that never ends can
+ * do it too, so one of these must not close Wandbox for the whole class.
+ */
+class WandboxTimeoutError extends WandboxUnavailableError {
+  constructor() {
+    super('no answer in time');
+    this.name = 'WandboxTimeoutError';
   }
 }
 
@@ -196,7 +233,8 @@ async function compileWandbox(code: string, stdin?: string): Promise<CompileResu
       const programError = data.program_error?.trim() ?? '';
 
       // Parse errors and adjust line numbers for Arduino shim offset
-      const rawErrors = parseGccErrors(compilerStderr);
+      const missing = missingLibraryError(compilerStderr, 'run');
+      const rawErrors = missing ? [missing] : parseGccErrors(compilerStderr);
       const errors = adjustLineNumbers(rawErrors, isArduino);
       const hasError =
         errors.some((e) => e.severity === 'error') ||
@@ -216,7 +254,7 @@ async function compileWandbox(code: string, stdin?: string): Promise<CompileResu
       if (compileSuccess && !programRan && data.status !== undefined) {
         stderr = friendlyExitMessage(data.status, data.signal, programError);
       } else if (!compileSuccess) {
-        stderr = compilerStderr;
+        stderr = missing ? missing.message : compilerStderr;
       }
 
       return {
@@ -233,6 +271,8 @@ async function compileWandbox(code: string, stdin?: string): Promise<CompileResu
       if (err instanceof WandboxUnavailableError) throw err;
       const error = err instanceof Error ? err : new Error(String(err));
       lastError = error;
+      // Waiting another two times 30 seconds helps nobody.
+      if (error.name === 'AbortError') break;
       if (attempt < WANDBOX_MAX_RETRIES) {
         continue; // Retry on timeout or 5xx server errors
       }
@@ -244,26 +284,12 @@ async function compileWandbox(code: string, stdin?: string): Promise<CompileResu
 
   // All retries exhausted
   if (lastError?.name === 'AbortError') {
-    return {
-      success: false,
-      stdout: '',
-      stderr: 'Compilation timed out (30s limit). Try simplifying your code.',
-      errors: [
-        {
-          line: 0,
-          column: 0,
-          severity: 'error',
-          message: 'COMPILE_TIMEOUT: Execution exceeded 30s',
-        },
-      ],
-      durationMs: Date.now() - start,
-      engine: 'wandbox',
-    };
+    logger.warn({ durationMs: Date.now() - start }, 'wandbox.timeout');
+    throw new WandboxTimeoutError();
   }
 
   // Unreachable, 5xx, DNS failure, TLS error — every retry is spent and none of
-  // it is the student's fault. Same treatment as the OCI case above. (The
-  // timeout branch stays a real result: that one *is* about their code.)
+  // it is the student's fault. Same treatment as the OCI case above.
   logger.error({ err: lastError }, 'wandbox.request.failed');
   throw new WandboxUnavailableError(lastError?.message ?? 'Wandbox unreachable');
 }
@@ -406,7 +432,8 @@ async function compileArduino(
     ];
     const { stdout, stderr: rawStderr } = await spawnWithTimeout(cliPath, args, timeoutMs);
     const stderr = stripToolchainNotices(rawStderr);
-    const errors = parseArduinoErrors(stderr, sketchFile);
+    const missing = missingLibraryError(stderr, 'build');
+    const errors = missing ? [missing] : parseArduinoErrors(stderr, sketchFile);
     let hasError =
       errors.some((e) => e.severity === 'error') || stderr.toLowerCase().includes('error:');
 
@@ -599,7 +626,9 @@ export async function compile(
         return result;
       } catch (err) {
         if (!(err instanceof WandboxUnavailableError)) throw err;
-        noteWandboxOutcome(false);
+        if (!(err instanceof WandboxTimeoutError) || isTimeoutStreak(code)) {
+          noteWandboxOutcome(false);
+        }
         return compileWithoutWandbox(err, code, board, timeoutMs);
       }
     }
@@ -629,7 +658,23 @@ function isWandboxCircuitOpen(): boolean {
   return Date.now() < wandboxRetryAt;
 }
 
+/**
+ * One slow sketch may be the sketch's own fault (an endless loop), so a timeout
+ * alone doesn't count. Different sketches timing out one after another do: that
+ * is Wandbox hanging, and each Run would wait the full timeout for nothing.
+ */
+const WANDBOX_TIMEOUT_STREAK = 3;
+const timedOutSketches = new Set<string>();
+
+function isTimeoutStreak(code: string): boolean {
+  timedOutSketches.add(createHash('sha1').update(code).digest('hex'));
+  if (timedOutSketches.size < WANDBOX_TIMEOUT_STREAK) return false;
+  timedOutSketches.clear();
+  return true;
+}
+
 function noteWandboxOutcome(ok: boolean): void {
+  timedOutSketches.clear();
   if (ok) {
     if (wandboxFailureStreak > 0) logger.info('wandbox.circuit_closed');
     wandboxFailureStreak = 0;
@@ -686,6 +731,16 @@ async function compileWithoutWandbox(
   const result = await compileArduino(code, board, timeoutMs);
 
   if (!result.success) return result; // Real compile errors — show them as-is.
+
+  if (cause instanceof WandboxTimeoutError) {
+    return {
+      ...result,
+      stdout:
+        'Your code has no mistakes in it: it compiled successfully.\n\n' +
+        'It could not be run this time, because the online service took too long to answer. ' +
+        'Press Run again in a minute. If it happens every time, look for a while loop that never ends.',
+    };
+  }
 
   return {
     ...result,

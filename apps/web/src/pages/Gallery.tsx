@@ -5,6 +5,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { Loader } from '../components/ui/Loader';
 import { ReportProjectDialog } from '../components/ui/ReportProjectDialog';
 import { api } from '../services/api';
+import { CIRCUIT_TARGET } from '../lib/features';
 import { isPythonTarget } from '../lib/python/targets';
 
 interface GalleryProject {
@@ -112,7 +113,9 @@ export default function Gallery() {
               const isAi = p.boardTarget === 'ai';
               const viewHref = isAi
                 ? `/ai-trainer/${p.id}`
-                : `/editor/${p.id}?engine=${p.boardTarget === 'software' ? 'software' : isPythonTarget(p.boardTarget) ? 'python' : 'hardware'}`;
+                : p.boardTarget === CIRCUIT_TARGET
+                  ? `/circuit/${p.id}`
+                  : `/editor/${p.id}?engine=${p.boardTarget === 'software' ? 'software' : isPythonTarget(p.boardTarget) ? 'python' : 'hardware'}`;
               return (
                 <div
                   key={p.id}
@@ -137,8 +140,16 @@ export default function Gallery() {
                       )}
                     </div>
                     <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
-                      {isAi ? 'AI Model' : p.type === 'BLOCK' ? 'Block Logic' : 'C++ Code'}
-                      {!isAi && <> &bull; {p.boardTarget.split(':').pop()}</>}
+                      {isAi
+                        ? 'AI Model'
+                        : p.boardTarget === CIRCUIT_TARGET
+                          ? 'Circuit'
+                          : p.type === 'BLOCK'
+                            ? 'Block Logic'
+                            : 'C++ Code'}
+                      {!isAi && p.boardTarget !== CIRCUIT_TARGET && (
+                        <> &bull; {p.boardTarget.split(':').pop()}</>
+                      )}
                     </span>
                   </div>
 

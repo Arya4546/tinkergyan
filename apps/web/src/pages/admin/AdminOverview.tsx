@@ -36,6 +36,7 @@ export default function AdminOverview() {
     { key: 'software', n: projects.software, bar: 'bg-sky-500' },
     { key: 'python', n: projects.python ?? 0, bar: 'bg-amber-500' },
     { key: 'ai', n: projects.ai, bar: 'bg-rose-500' },
+    { key: 'circuit', n: projects.circuit ?? 0, bar: 'bg-teal-500' },
   ] as const;
 
   return (

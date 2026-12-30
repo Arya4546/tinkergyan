@@ -103,11 +103,38 @@ javascriptGenerator.forBlock['arduino_declare_var'] = function (block, generator
  * both; anything that isn't valid JavaScript simulates as 0 instead of
  * breaking the whole program.
  */
+/** Arduino functions a typed expression may use, for the preview. */
+const SIM_FUNCTIONS: Record<string, string> = {
+  map: '((x, a, b, c, d) => Math.trunc(((x - a) * (d - c)) / (b - a)) + c)',
+  constrain: '((x, a, b) => Math.min(b, Math.max(a, x)))',
+  random:
+    '((a, b) => (b === undefined ? 0 : a) + Math.floor(Math.random() * (b === undefined ? a : b - a)))',
+  isnan: 'Number.isNaN',
+  abs: 'Math.abs',
+  min: 'Math.min',
+  max: 'Math.max',
+  sqrt: 'Math.sqrt',
+  pow: 'Math.pow',
+  sin: 'Math.sin',
+  cos: 'Math.cos',
+  tan: 'Math.tan',
+  round: 'Math.round',
+  floor: 'Math.floor',
+  ceil: 'Math.ceil',
+};
+
 javascriptGenerator.forBlock['arduino_expression'] = function (block) {
-  const expr = String(block.getFieldValue('EXPR') ?? '')
+  const typed = String(block.getFieldValue('EXPR') ?? '')
     .replace(/[;{}]/g, ' ')
     .trim();
-  if (!expr) return ['0', Order.ATOMIC];
+  let known = true;
+  const expr = typed.replace(/(?<![.\w])([A-Za-z_]\w*)\s*\(/g, (_all, name: string) => {
+    known &&= name in SIM_FUNCTIONS;
+    return `${SIM_FUNCTIONS[name] ?? name}(`;
+  });
+  // Something only a real board can answer.
+  if (!known) return ['0', Order.ATOMIC];
+  if (!typed) return ['0', Order.ATOMIC];
   try {
     // Only checks the syntax; the function is never called.
     // eslint-disable-next-line @typescript-eslint/no-implied-eval
@@ -125,6 +152,64 @@ javascriptGenerator.forBlock['arduino_analog_write'] = function (block, generato
   const value = generator.valueToCode(block, 'VALUE', Order.NONE) || '0';
   return `await api.analogWrite(${JSON.stringify(pin)}, ${value});\n`;
 };
+
+// ─── BUZZER, SENSORS AND LIGHTS ─────────────────────────────────────────────
+// The preview has no picture for these: sensors give an ordinary reading and
+// the rest just takes its turn. The Circuit Simulator shows them for real.
+
+javascriptGenerator.forBlock['arduino_dht_read'] = function (block) {
+  const value = { C: 25, F: 77, H: 50 }[block.getFieldValue('WHAT') as string] ?? 25;
+  return [`(await api.tick(), ${value})`, Order.ATOMIC];
+};
+javascriptGenerator.forBlock['arduino_clock_read'] = function (block) {
+  const read: Record<string, string> = {
+    hour: 'getHours()',
+    minute: 'getMinutes()',
+    second: 'getSeconds()',
+    day: 'getDate()',
+    month: 'getMonth() + 1',
+    year: 'getFullYear()',
+    dayOfTheWeek: 'getDay()',
+  };
+  const part = read[block.getFieldValue('PART') as string] ?? 'getHours()';
+  return [`(await api.tick(), new Date().${part})`, Order.ATOMIC];
+};
+javascriptGenerator.forBlock['arduino_clock_text'] = function (block) {
+  const how =
+    block.getFieldValue('WHAT') === 'true'
+      ? "toLocaleDateString('en-GB')"
+      : "toLocaleTimeString('en-GB')";
+  return [`(await api.tick(), new Date().${how})`, Order.ATOMIC];
+};
+javascriptGenerator.forBlock['arduino_sd_read'] = () => ['(await api.tick(), "")', Order.ATOMIC];
+javascriptGenerator.forBlock['arduino_ir_button'] = () => ['(await api.tick(), -1)', Order.ATOMIC];
+javascriptGenerator.forBlock['arduino_ir_key'] = (block) => [
+  String(block.getFieldValue('KEY')),
+  Order.ATOMIC,
+];
+for (const type of ['arduino_colour', 'arduino_colour_rgb', 'arduino_colour_hue']) {
+  javascriptGenerator.forBlock[type] = () => ['0', Order.ATOMIC];
+}
+for (const type of [
+  'arduino_statement',
+  'arduino_tone',
+  'arduino_tone_for',
+  'arduino_no_tone',
+  'arduino_ir_setup',
+  'arduino_neo_setup',
+  'arduino_neo_set',
+  'arduino_neo_fill',
+  'arduino_neo_clear',
+  'arduino_neo_brightness',
+  'arduino_neo_show',
+  'arduino_clock_setup',
+  'arduino_clock_set',
+  'arduino_sd_setup',
+  'arduino_sd_write',
+  'arduino_sd_delete',
+]) {
+  javascriptGenerator.forBlock[type] = () => 'await api.tick();\n';
+}
 
 // ─── SERVO MOTOR ────────────────────────────────────────────────────────────
 // Same maths as the C++ helpers in arduino-generator.ts (whole degrees,

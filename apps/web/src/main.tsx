@@ -74,6 +74,7 @@ const LandingPage = lazy(() => import('@/pages/LandingPage'));
 const PrivacyPolicy = lazy(() => import('@/pages/PrivacyPolicy'));
 const DeleteAccount = lazy(() => import('@/pages/DeleteAccount'));
 const EditorRoute = lazy(() => import('@/pages/EditorRoute'));
+const CircuitPage = lazy(() => import('@/circuit/CircuitPage'));
 const AITrainer = lazy(() => import('@/pages/AITrainer'));
 const Projects = lazy(() => import('@/pages/Projects'));
 const Profile = lazy(() => import('@/pages/Profile'));
@@ -93,6 +94,7 @@ const AdminUserDetail = lazy(() => import('@/pages/admin/AdminUserDetail'));
 const AdminProjects = lazy(() => import('@/pages/admin/AdminProjects'));
 const AdminProjectDetail = lazy(() => import('@/pages/admin/AdminProjectDetail'));
 const AdminReports = lazy(() => import('@/pages/admin/AdminReports'));
+const AdminFeatures = lazy(() => import('@/pages/admin/AdminFeatures'));
 
 const queryClient = new QueryClient();
 
@@ -187,6 +189,7 @@ const router = createBrowserRouter([
           },
           { path: 'editor', element: <EditorRoute /> },
           { path: 'editor/:id', element: <EditorRoute /> },
+          { path: 'circuit/:id', element: <CircuitPage /> },
           { path: 'ai-trainer', element: <AITrainer /> },
           { path: 'ai-trainer/:id', element: <AITrainer /> },
           { path: 'courses/:slug/lessons/:lessonId', element: <LessonView /> },
@@ -203,6 +206,7 @@ const router = createBrowserRouter([
                   { path: 'projects', element: <AdminProjects /> },
                   { path: 'projects/:id', element: <AdminProjectDetail /> },
                   { path: 'reports', element: <AdminReports /> },
+                  { path: 'features', element: <AdminFeatures /> },
                 ],
               },
             ],

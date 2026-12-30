@@ -4,7 +4,7 @@
  */
 import { api } from '../services/api';
 
-export type ProjectKind = 'ai' | 'software' | 'python' | 'hardware';
+export type ProjectKind = 'ai' | 'software' | 'python' | 'circuit' | 'hardware';
 export type Role = 'USER' | 'ADMIN' | 'SUPER_ADMIN';
 
 export interface AdminStats {
@@ -16,6 +16,8 @@ export interface AdminStats {
     software: number;
     /** Missing from an API older than Python projects. */
     python?: number;
+    /** Missing from an API older than the circuit simulator. */
+    circuit?: number;
     hardware: number;
   };
   learning: {
@@ -169,7 +171,48 @@ export const adminApi = {
   resolveReports: async (projectId: string, action: 'hide' | 'dismiss') => {
     await api.post(`/admin/reports/${projectId}`, { action });
   },
+  features: () => get<{ features: AdminFeature[] }>('/admin/features'),
+  setFeatureMode: async (key: string, mode: FeatureMode) => {
+    await api.put(`/admin/features/${key}`, { mode });
+  },
+  featureUsers: (
+    key: string,
+    p: { search?: string; only?: string; page?: number; pageSize?: number },
+  ) =>
+    get<{ total: number; page: number; pageSize: number; users: FeatureUserRow[] }>(
+      `/admin/features/${key}/users`,
+      p,
+    ),
+  /** Tick or untick given people, or everyone matching a search. */
+  setFeatureUsers: async (
+    key: string,
+    body:
+      | { selected: boolean; userIds: string[] }
+      | { selected: boolean; matching: true; search?: string },
+  ) => {
+    const res = await api.post<Envelope<{ changed: number }>>(`/admin/features/${key}/users`, body);
+    return res.data.data.changed;
+  },
 };
+
+export type FeatureMode = 'OFF' | 'SELECTED' | 'ALL';
+
+export interface AdminFeature {
+  key: string;
+  name: string;
+  description: string;
+  mode: FeatureMode;
+  selectedCount: number;
+  totalUsers: number;
+  history: { id: string; actorName: string; action: string; createdAt: string }[];
+}
+
+export interface FeatureUserRow {
+  id: string;
+  name: string;
+  email: string;
+  selected: boolean;
+}
 
 export interface AdminReportItem {
   project: {
@@ -193,6 +236,7 @@ export const KIND_LABEL: Record<ProjectKind, string> = {
   ai: 'AI Studio',
   software: 'Software',
   python: 'Python',
+  circuit: 'Circuit',
   hardware: 'Hardware',
 };
 

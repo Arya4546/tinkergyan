@@ -1,9 +1,21 @@
 import { useAuthStore } from '../stores/auth.store';
 import { useProjectStore } from '../stores/project.store';
-import { FolderCode, Plus, TrendingUp, Zap, Award, Cpu, Play, Brain, Code2 } from 'lucide-react';
+import {
+  FolderCode,
+  Plus,
+  TrendingUp,
+  Zap,
+  Award,
+  Cpu,
+  Play,
+  Brain,
+  Code2,
+  CircuitBoard,
+} from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useEffect, useState } from 'react';
-import { NewProjectDialog } from '../components/ui/NewProjectDialog';
+import { NewProjectDialog, type ProjectCategory } from '../components/ui/NewProjectDialog';
+import { useFeature } from '../lib/features';
 
 export default function Dashboard() {
   const user = useAuthStore((s) => s.user);
@@ -12,11 +24,11 @@ export default function Dashboard() {
   const [isNewProjectOpen, setIsNewProjectOpen] = useState(
     () => searchParams.get('new') === 'true',
   );
-  const [newProjectCategory, setNewProjectCategory] = useState<
-    'hardware' | 'software' | 'python' | 'ai' | null
-  >(null);
+  const [newProjectCategory, setNewProjectCategory] = useState<ProjectCategory | null>(null);
 
-  const openNewProject = (category: 'hardware' | 'software' | 'python' | 'ai' | null) => {
+  const canSimulate = useFeature('circuit_simulator') === true;
+
+  const openNewProject = (category: ProjectCategory | null) => {
     setNewProjectCategory(category);
     setIsNewProjectOpen(true);
   };
@@ -180,6 +192,24 @@ export default function Dashboard() {
                   </p>
                 </div>
               </button>
+              {canSimulate && (
+                <button
+                  onClick={() => openNewProject('circuit')}
+                  className="sm:col-span-2 flex flex-col items-center gap-4 p-8 rounded-[2rem] border border-slate-200 dark:border-slate-800 hover:border-sky-300 dark:hover:border-sky-500/50 bg-white dark:bg-[#1A1D24] hover:bg-sky-50/50 dark:hover:bg-sky-500/5 hover:shadow-lg transition-all duration-300 group cursor-pointer"
+                >
+                  <div className="w-20 h-20 bg-sky-50 dark:bg-sky-900/20 text-sky-600 dark:text-sky-400 rounded-2xl flex items-center justify-center transition-colors">
+                    <CircuitBoard size={36} strokeWidth={1.5} />
+                  </div>
+                  <div className="text-center">
+                    <h3 className="font-semibold text-xl text-slate-900 dark:text-white mb-1.5">
+                      Circuit Simulator
+                    </h3>
+                    <p className="text-sm text-slate-500 font-medium leading-relaxed">
+                      Wire up an Arduino on screen and run your code. No hardware needed.
+                    </p>
+                  </div>
+                </button>
+              )}
             </div>
           </div>
         </div>

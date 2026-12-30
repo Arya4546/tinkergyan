@@ -17,6 +17,11 @@ const COLOR_LCD = '#00838F'; // Deep cyan — I2C LCD display
 const COLOR_OLED = '#0277BD'; // Ocean blue — I2C OLED display
 const COLOR_CAM = '#4527A0'; // Deep indigo — ESP32-CAM camera module
 const COLOR_CONTROL = '#6A1B9A'; // Purple — timing & control
+const COLOR_SOUND = '#AD1457'; // Raspberry — buzzer
+const COLOR_SENSOR = '#4E6B1F'; // Olive — DHT and IR sensors
+const COLOR_NEO = '#7B3FA0'; // Violet — NeoPixel lights
+const COLOR_CLOCK = '#1F6F78'; // Teal — clock module
+const COLOR_SD = '#8A5A19'; // Brown — SD card
 const COLOR_SERIAL = '#B71C1C'; // Dark red — serial comms
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -288,6 +293,404 @@ Blockly.Blocks['arduino_analog_write'] = {
     this.setNextStatement(true, null);
     this.setColour(COLOR_ANALOG);
     this.setTooltip('Write a PWM value (0–255) to a PWM-capable pin.');
+  },
+};
+
+/** One line of C++, for things that have no block of their own. */
+Blockly.Blocks['arduino_statement'] = {
+  init(this: Blockly.Block): void {
+    this.appendDummyInput()
+      .appendField('C++')
+      .appendField(new Blockly.FieldTextInput('randomSeed(analogRead(A0))'), 'CODE');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour(COLOR_STRUCTURE);
+    this.setTooltip('Runs one line of C++ exactly as typed. For things that have no block yet.');
+  },
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BUZZER, SENSORS AND LIGHTS
+// Each block sets its part up by itself where it can. Code: arduino-generator.ts;
+// cpp-to-blocks.ts turns that code back into the same blocks.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const statement = (block: Blockly.Block, colour: string, tooltip: string) => {
+  block.setInputsInline(true);
+  block.setPreviousStatement(true, null);
+  block.setNextStatement(true, null);
+  block.setColour(colour);
+  block.setTooltip(tooltip);
+};
+const pinField = () => new Blockly.FieldDropdown(getDigitalPins);
+
+Blockly.Blocks['arduino_tone'] = {
+  init(this: Blockly.Block): void {
+    this.appendValueInput('FREQ')
+      .setCheck('Number')
+      .appendField('🔔 play tone on pin')
+      .appendField(pinField(), 'PIN')
+      .appendField('at');
+    this.appendDummyInput().appendField('Hz');
+    statement(
+      this,
+      COLOR_SOUND,
+      'Plays a note on a buzzer until "stop tone". 262 is C, 294 D, 330 E, 349 F, 392 G, 440 A.',
+    );
+  },
+};
+
+Blockly.Blocks['arduino_tone_for'] = {
+  init(this: Blockly.Block): void {
+    this.appendValueInput('FREQ')
+      .setCheck('Number')
+      .appendField('🔔 play tone on pin')
+      .appendField(pinField(), 'PIN')
+      .appendField('at');
+    this.appendValueInput('MS').setCheck('Number').appendField('Hz for');
+    this.appendDummyInput().appendField('ms');
+    statement(
+      this,
+      COLOR_SOUND,
+      'Starts a note that stops by itself. The program goes on at once: add a delay before the next note.',
+    );
+  },
+};
+
+Blockly.Blocks['arduino_no_tone'] = {
+  init(this: Blockly.Block): void {
+    this.appendDummyInput().appendField('🔕 stop tone on pin').appendField(pinField(), 'PIN');
+    statement(this, COLOR_SOUND, 'Stops the buzzer.');
+  },
+};
+
+Blockly.Blocks['arduino_dht_read'] = {
+  init(this: Blockly.Block): void {
+    this.appendDummyInput()
+      .appendField('🌡')
+      .appendField(
+        new Blockly.FieldDropdown([
+          ['temperature °C', 'C'],
+          ['temperature °F', 'F'],
+          ['humidity %', 'H'],
+        ]),
+        'WHAT',
+      )
+      .appendField('from')
+      .appendField(
+        new Blockly.FieldDropdown([
+          ['DHT11', 'DHT11'],
+          ['DHT22', 'DHT22'],
+        ]),
+        'MODEL',
+      )
+      .appendField('on pin')
+      .appendField(pinField(), 'PIN');
+    this.setOutput(true, 'Number');
+    this.setColour(COLOR_SENSOR);
+    this.setTooltip(
+      'Reads a DHT11 or DHT22 sensor. It measures about every 2 seconds, so wait 2 seconds between readings. "nan" means the sensor did not answer.',
+    );
+  },
+};
+
+Blockly.Blocks['arduino_ir_setup'] = {
+  init(this: Blockly.Block): void {
+    this.appendDummyInput()
+      .appendField('📡 set up IR receiver on pin')
+      .appendField(pinField(), 'PIN');
+    statement(this, COLOR_SENSOR, 'Put this in setup, before reading the remote.');
+  },
+};
+
+Blockly.Blocks['arduino_ir_button'] = {
+  init(this: Blockly.Block): void {
+    this.appendDummyInput().appendField('📡 IR remote button pressed');
+    this.setOutput(true, 'Number');
+    this.setColour(COLOR_SENSOR);
+    this.setTooltip(
+      'The code of the button that was just pressed, or -1 if none. Each press is given only once, so store it in a variable first.',
+    );
+  },
+};
+
+/** Codes as the IRremote library reports them, for the common 20-key kit remote. */
+export const IR_BUTTONS: [string, string][] = [
+  ['0', '22'],
+  ['1', '12'],
+  ['2', '24'],
+  ['3', '94'],
+  ['4', '8'],
+  ['5', '28'],
+  ['6', '90'],
+  ['7', '66'],
+  ['8', '82'],
+  ['9', '74'],
+  ['POWER', '69'],
+  ['MENU', '71'],
+  ['TEST', '68'],
+  ['+', '64'],
+  ['−', '25'],
+  ['BACK', '67'],
+  ['⏮', '7'],
+  ['▶', '21'],
+  ['⏭', '9'],
+  ['C', '13'],
+];
+
+Blockly.Blocks['arduino_ir_key'] = {
+  init(this: Blockly.Block): void {
+    this.appendDummyInput()
+      .appendField('IR button')
+      .appendField(new Blockly.FieldDropdown(IR_BUTTONS), 'KEY');
+    this.setOutput(true, 'Number');
+    this.setColour(COLOR_SENSOR);
+    this.setTooltip('The code of one button on the remote, to compare with the button pressed.');
+  },
+};
+
+const showNow = () => new Blockly.FieldCheckbox(true);
+
+Blockly.Blocks['arduino_neo_setup'] = {
+  init(this: Blockly.Block): void {
+    this.appendDummyInput()
+      .appendField('🌈 set up NeoPixels on pin')
+      .appendField(pinField(), 'PIN')
+      .appendField('with')
+      .appendField(new Blockly.FieldNumber(16, 1, 300, 1), 'COUNT')
+      .appendField('lights');
+    statement(this, COLOR_NEO, 'Put this in setup. Say how many lights your strip or ring has.');
+  },
+};
+
+Blockly.Blocks['arduino_neo_set'] = {
+  init(this: Blockly.Block): void {
+    this.appendValueInput('INDEX').setCheck('Number').appendField('🌈 light');
+    this.appendValueInput('COLOUR').setCheck('Colour').appendField('to');
+    this.appendDummyInput()
+      .appendField('on pin')
+      .appendField(pinField(), 'PIN')
+      .appendField('show now')
+      .appendField(showNow(), 'SHOW');
+    statement(
+      this,
+      COLOR_NEO,
+      'Colours one light. The first light is number 0. Untick "show now" to change many lights and then show them together.',
+    );
+  },
+};
+
+Blockly.Blocks['arduino_neo_fill'] = {
+  init(this: Blockly.Block): void {
+    this.appendValueInput('COLOUR').setCheck('Colour').appendField('🌈 all lights to');
+    this.appendDummyInput()
+      .appendField('on pin')
+      .appendField(pinField(), 'PIN')
+      .appendField('show now')
+      .appendField(showNow(), 'SHOW');
+    statement(this, COLOR_NEO, 'Gives every light the same colour.');
+  },
+};
+
+Blockly.Blocks['arduino_neo_clear'] = {
+  init(this: Blockly.Block): void {
+    this.appendDummyInput()
+      .appendField('🌈 lights off on pin')
+      .appendField(pinField(), 'PIN')
+      .appendField('show now')
+      .appendField(showNow(), 'SHOW');
+    statement(this, COLOR_NEO, 'Turns every light off.');
+  },
+};
+
+Blockly.Blocks['arduino_neo_brightness'] = {
+  init(this: Blockly.Block): void {
+    this.appendValueInput('LEVEL').setCheck('Number').appendField('🌈 brightness');
+    this.appendDummyInput().appendField('(0–255) on pin').appendField(pinField(), 'PIN');
+    statement(this, COLOR_NEO, 'How bright all lights are. Set it once, before choosing colours.');
+  },
+};
+
+Blockly.Blocks['arduino_neo_show'] = {
+  init(this: Blockly.Block): void {
+    this.appendDummyInput().appendField('🌈 show lights on pin').appendField(pinField(), 'PIN');
+    statement(this, COLOR_NEO, 'Sends the new colours to the lights.');
+  },
+};
+
+/** Colour names and their red, green and blue. */
+export const NEO_COLOURS: [string, string][] = [
+  ['🔴 red', '255, 0, 0'],
+  ['🟠 orange', '255, 80, 0'],
+  ['🟡 yellow', '255, 180, 0'],
+  ['🟢 green', '0, 255, 0'],
+  ['🩵 cyan', '0, 255, 255'],
+  ['🔵 blue', '0, 0, 255'],
+  ['🟣 purple', '150, 0, 255'],
+  ['🩷 pink', '255, 0, 100'],
+  ['⚪ white', '255, 255, 255'],
+  ['⚫ off', '0, 0, 0'],
+];
+
+const colourValue = (block: Blockly.Block, tooltip: string) => {
+  block.setInputsInline(true);
+  block.setOutput(true, 'Colour');
+  block.setColour(COLOR_NEO);
+  block.setTooltip(tooltip);
+};
+
+Blockly.Blocks['arduino_colour'] = {
+  init(this: Blockly.Block): void {
+    this.appendDummyInput().appendField(new Blockly.FieldDropdown(NEO_COLOURS), 'RGB');
+    colourValue(this, 'A colour for a NeoPixel light.');
+  },
+};
+
+Blockly.Blocks['arduino_colour_rgb'] = {
+  init(this: Blockly.Block): void {
+    this.appendValueInput('R').setCheck('Number').appendField('red');
+    this.appendValueInput('G').setCheck('Number').appendField('green');
+    this.appendValueInput('B').setCheck('Number').appendField('blue');
+    colourValue(this, 'Mix your own colour. Each number goes from 0 to 255.');
+  },
+};
+
+Blockly.Blocks['arduino_colour_hue'] = {
+  init(this: Blockly.Block): void {
+    this.appendValueInput('HUE').setCheck('Number').appendField('rainbow colour');
+    this.appendDummyInput().appendField(
+      new Blockly.FieldDropdown([
+        ['(0–360)', 'DEG'],
+        ['(0–65535)', 'RAW'],
+      ]),
+      'UNIT',
+    );
+    colourValue(this, 'Goes round the rainbow: 0 is red, 120 green, 240 blue, 360 red again.');
+  },
+};
+
+const CLOCK_CHIPS: [string, string][] = [
+  ['DS1307', 'DS1307'],
+  ['DS3231', 'DS3231'],
+];
+
+Blockly.Blocks['arduino_clock_setup'] = {
+  init(this: Blockly.Block): void {
+    this.appendDummyInput()
+      .appendField('🕒 set up clock module')
+      .appendField(new Blockly.FieldDropdown(CLOCK_CHIPS), 'CHIP');
+    statement(
+      this,
+      COLOR_CLOCK,
+      'Put this in setup. If the clock has lost its time, it is set to the moment your code was built.',
+    );
+  },
+};
+
+Blockly.Blocks['arduino_clock_read'] = {
+  init(this: Blockly.Block): void {
+    this.appendDummyInput()
+      .appendField('🕒')
+      .appendField(
+        new Blockly.FieldDropdown([
+          ['hour', 'hour'],
+          ['minute', 'minute'],
+          ['second', 'second'],
+          ['day', 'day'],
+          ['month', 'month'],
+          ['year', 'year'],
+          ['day of the week', 'dayOfTheWeek'],
+        ]),
+        'PART',
+      )
+      .appendField('now');
+    this.setOutput(true, 'Number');
+    this.setColour(COLOR_CLOCK);
+    this.setTooltip(
+      'A number from the clock. Hours go from 0 to 23. Day of the week: 0 is Sunday.',
+    );
+  },
+};
+
+Blockly.Blocks['arduino_clock_text'] = {
+  init(this: Blockly.Block): void {
+    this.appendDummyInput()
+      .appendField('🕒')
+      .appendField(
+        new Blockly.FieldDropdown([
+          ['time', 'false'],
+          ['date', 'true'],
+        ]),
+        'WHAT',
+      )
+      .appendField('as text');
+    this.setOutput(true, 'String');
+    this.setColour(COLOR_CLOCK);
+    this.setTooltip('Ready to print: 09:05:30, or 31/12/2026 for the date.');
+  },
+};
+
+Blockly.Blocks['arduino_clock_set'] = {
+  init(this: Blockly.Block): void {
+    const n = (value: number, min: number, max: number) =>
+      new Blockly.FieldNumber(value, min, max, 1);
+    this.appendDummyInput()
+      .appendField('🕒 set clock to')
+      .appendField(n(12, 0, 23), 'HOUR')
+      .appendField(':')
+      .appendField(n(0, 0, 59), 'MINUTE')
+      .appendField(' day')
+      .appendField(n(1, 1, 31), 'DAY')
+      .appendField('month')
+      .appendField(n(1, 1, 12), 'MONTH')
+      .appendField('year')
+      .appendField(n(2027, 2000, 2099), 'YEAR');
+    statement(this, COLOR_CLOCK, 'Use it once to set the clock. In loop it would stop the time.');
+  },
+};
+
+const fileField = () => new Blockly.FieldTextInput('LOG.TXT');
+
+Blockly.Blocks['arduino_sd_setup'] = {
+  init(this: Blockly.Block): void {
+    this.appendDummyInput()
+      .appendField('💾 set up SD card, CS on pin')
+      .appendField(pinField(), 'PIN');
+    statement(
+      this,
+      COLOR_SD,
+      'Put this in setup. On an Uno the other wires go to 11 (DI), 12 (DO) and 13 (SCK).',
+    );
+  },
+};
+
+Blockly.Blocks['arduino_sd_write'] = {
+  init(this: Blockly.Block): void {
+    this.appendValueInput('VALUE').appendField('💾 add line');
+    this.appendDummyInput().appendField('to file').appendField(fileField(), 'FILE');
+    statement(
+      this,
+      COLOR_SD,
+      'Adds a line at the end of the file. The file is made if it is not there. Names: up to 8 letters, a dot and 3 letters.',
+    );
+  },
+};
+
+Blockly.Blocks['arduino_sd_read'] = {
+  init(this: Blockly.Block): void {
+    this.appendDummyInput().appendField('💾 text in file').appendField(fileField(), 'FILE');
+    this.setOutput(true, 'String');
+    this.setColour(COLOR_SD);
+    this.setTooltip(
+      'Everything in the file (the first 500 letters, because an Uno has little memory). Empty if there is no such file.',
+    );
+  },
+};
+
+Blockly.Blocks['arduino_sd_delete'] = {
+  init(this: Blockly.Block): void {
+    this.appendDummyInput().appendField('💾 delete file').appendField(fileField(), 'FILE');
+    statement(this, COLOR_SD, 'Removes the file from the card.');
   },
 };
 

@@ -79,6 +79,12 @@ arduino-cli lib install "Adafruit BusIO" || true
 arduino-cli lib install "Adafruit GFX Library" || true
 arduino-cli lib install "Adafruit SSD1306" || true
 arduino-cli lib install "NewPing" || true
+arduino-cli lib install "Keypad" || true
+arduino-cli lib install "Stepper" || true
+arduino-cli lib install "IRremote" || true
+arduino-cli lib install "PulseSensor Playground" || true
+arduino-cli lib install "RTClib" || true
+arduino-cli lib install "SD" || true
 
 echo ""
 echo "══════════════════════════════════════════════════════════"

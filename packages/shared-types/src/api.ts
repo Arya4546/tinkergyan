@@ -3,6 +3,7 @@ export type ApiErrorCode =
   | 'VALIDATION_ERROR'
   | 'UNAUTHORIZED'
   | 'FORBIDDEN'
+  | 'FEATURE_DISABLED'
   | 'RESOURCE_NOT_FOUND'
   | 'CONFLICT'
   | 'RATE_LIMITED'

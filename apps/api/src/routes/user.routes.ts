@@ -9,6 +9,7 @@ import {
   getLeaderboard,
   getBadges,
 } from '../controllers/user.controller';
+import { myFeatures } from '../controllers/feature.controller';
 import { requireAuth } from '../middleware/auth.middleware';
 import { validate } from '../middleware/validate.middleware';
 
@@ -18,6 +19,7 @@ const router = Router();
 // is not public; names are shortened to first name + last initial as well.
 router.use(requireAuth);
 router.get('/leaderboard', getLeaderboard);
+router.get('/features', myFeatures);
 router.get('/profile', getProfile);
 router.patch('/profile', validate(updateProfileSchema), updateProfile);
 router.get('/preferences', getPreferences);
