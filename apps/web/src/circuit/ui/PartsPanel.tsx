@@ -69,7 +69,7 @@ export function PartsPanel({
           className="w-full h-9 pl-9 pr-3 rounded-lg border border-ed-line bg-ed-raised text-sm text-ed-hi placeholder:text-ed-lo outline-none focus:ring-2 focus:ring-ed-accent/40"
         />
       </label>
-      <div className="flex-1 min-h-0 overflow-y-auto px-3 pb-4">
+      <div className="flex-1 min-h-0 overflow-y-auto px-3 pb-4 [scrollbar-width:thin] [scrollbar-color:var(--ed-line)_transparent]">
         {groups.length === 0 && (
           <p className="text-sm text-ed-mid text-center py-8">No part matches “{query}”.</p>
         )}

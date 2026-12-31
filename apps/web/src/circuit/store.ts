@@ -238,15 +238,69 @@ export function remove(doc: CircuitDoc, s: Selection): CircuitDoc {
 }
 
 export function rotate(doc: CircuitDoc, ids: string[]): CircuitDoc {
+  const boards = doc.parts.filter((p) => ids.includes(p.id) && isBreadboard(p.type));
+  if (boards.length > 0) return rotateTogether(doc, withPlugged(doc, ids), boards);
   const turn = new Set(ids);
   return {
     ...doc,
     parts: doc.parts.map((p) => {
-      if (!turn.has(p.id) || isBreadboard(p.type)) return p;
+      if (!turn.has(p.id)) return p;
       const turned = { ...p, rotation: (p.rotation + 90) % 360 };
       return snapToHoles({ ...doc, parts: doc.parts.filter((o) => o.id !== p.id) }, turned);
     }),
   };
+}
+
+/** A breadboard turns with everything plugged into it, so no leg leaves its hole. */
+function rotateTogether(doc: CircuitDoc, ids: string[], boards: CircuitPart[]): CircuitDoc {
+  const turn = new Set(ids);
+  const middle = extent({ ...doc, parts: boards, wires: [] })!;
+  const cx = (middle.left + middle.right) / 2;
+  const cy = (middle.top + middle.bottom) / 2;
+  const quarter = (x: number, y: number): [number, number] => [cx - (y - cy), cy + (x - cx)];
+  return {
+    ...doc,
+    parts: doc.parts.map((p) => {
+      const def = partDef(p.type);
+      if (!turn.has(p.id) || !def) return p;
+      const [x, y] = quarter(p.x + def.w / 2, p.y + def.h / 2);
+      return { ...p, x: x - def.w / 2, y: y - def.h / 2, rotation: (p.rotation + 90) % 360 };
+    }),
+    wires: doc.wires.map((w) =>
+      w.points.length > 0 && turn.has(w.from.part) && turn.has(w.to.part)
+        ? { ...w, points: w.points.map(([x, y]) => quarter(x, y)) }
+        : w,
+    ),
+  };
+}
+
+type Corner = [number, number];
+
+/** Line a bend up with its neighbours when it is almost level with them. */
+export function tidyCorner(at: Corner, neighbours: { x: number; y: number }[], near: number) {
+  let [x, y] = at;
+  for (const n of neighbours) {
+    if (Math.abs(at[0] - n.x) <= near) x = n.x;
+    if (Math.abs(at[1] - n.y) <= near) y = n.y;
+  }
+  return [x, y] as Corner;
+}
+
+/**
+ * Whether a bend does nothing: it lies on the line between its neighbours. The
+ * only bend of a wire always counts, as it is what makes the wire straight.
+ */
+export function isFlatCorner(
+  line: { x: number; y: number }[],
+  index: number,
+  near: number,
+): boolean {
+  const [a, p, b] = [line[index], line[index + 1], line[index + 2]];
+  if (!a || !p || !b || line.length < 4) return false;
+  const [dx, dy] = [b.x - a.x, b.y - a.y];
+  const t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1);
+  const on = Math.min(1, Math.max(0, t));
+  return Math.hypot(a.x + on * dx - p.x, a.y + on * dy - p.y) <= near;
 }
 
 /** Parts plugged into the given breadboards travel with them. */
@@ -338,6 +392,9 @@ export function extent(doc: CircuitDoc) {
     const def = partDef(p.type);
     return def ? [bounds(p, def)] : [];
   });
+  for (const w of doc.wires) {
+    for (const [x, y] of w.points) boxes.push({ left: x, top: y, right: x, bottom: y });
+  }
   return {
     left: Math.min(...boxes.map((b) => b.left)),
     top: Math.min(...boxes.map((b) => b.top)),

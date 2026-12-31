@@ -1,15 +1,71 @@
 /** Inspector.tsx — settings and live controls for whatever is selected. */
 import { useCallback, useState, useSyncExternalStore } from 'react';
-import { Copy, RotateCw, Trash2, X } from 'lucide-react';
-import { isBreadboard, partDef, type ControlDef, type PropDef } from '../parts/catalog';
+import { Copy, RotateCw, Spline, Trash2, X } from 'lucide-react';
+import { partDef, type ControlDef, type PropDef } from '../parts/catalog';
 import { partState, touch, useSession, watchPart } from '../session';
 import { WIRE_COLOURS, propsOf, useCircuit } from '../store';
-import type { CircuitPart, PropValue } from '../types';
+import type { CircuitPart, CircuitWire, PropValue } from '../types';
 
 const field =
   'h-9 px-2.5 rounded-lg border border-ed-line bg-ed-well text-sm text-ed-hi outline-none focus:ring-2 focus:ring-ed-accent/40';
 const action =
   'flex items-center gap-1.5 h-9 px-2.5 rounded-lg text-xs font-semibold text-ed-mid hover:text-ed-hi hover:bg-ed-well transition-colors';
+
+/** Hidden while something is dragged, so it never covers where that is going. */
+const panel =
+  'peer-data-[dragging]:opacity-0 peer-data-[dragging]:pointer-events-none absolute z-10 top-3 max-md:left-3 max-md:right-3 max-md:w-auto max-md:top-auto max-md:bottom-3 rounded-2xl border border-ed-line bg-ed-raised shadow-lg';
+
+/** A flat bar, not a box: a wire can pass anywhere and has to stay in sight. */
+function WireBar({ wire, onDelete }: { wire: CircuitWire; onDelete: () => void }) {
+  const change = (part: Partial<CircuitWire>) => {
+    const { doc, commit } = useCircuit.getState();
+    commit({ ...doc, wires: doc.wires.map((w) => (w.id === wire.id ? { ...w, ...part } : w)) });
+  };
+  return (
+    <aside
+      data-testid="inspector"
+      aria-label="Wire"
+      className={`${panel} right-3 max-w-[calc(100%-24px)] px-3 py-2`}
+    >
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+        <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Wire colour">
+          {WIRE_COLOURS.map((c) => (
+            <button
+              key={c}
+              type="button"
+              role="radio"
+              aria-checked={wire.color === c}
+              aria-label={c}
+              onClick={() => change({ color: c })}
+              className={`w-6 h-6 max-md:w-8 max-md:h-8 rounded-full border-2 ${wire.color === c ? 'border-ed-accent ring-2 ring-ed-accent/40' : 'border-ed-line'}`}
+              style={{ background: c }}
+            />
+          ))}
+        </div>
+        {wire.points.length > 0 && (
+          <button type="button" className={action} onClick={() => change({ points: [] })}>
+            <Spline size={14} /> Remove bends
+          </button>
+        )}
+        <button type="button" className={`${action} hover:!text-red-500`} onClick={onDelete}>
+          <Trash2 size={14} /> Delete
+        </button>
+        <button
+          type="button"
+          onClick={() => useCircuit.getState().select({})}
+          aria-label="Close"
+          className="p-1.5 ml-auto text-ed-lo hover:text-ed-hi"
+        >
+          <X size={15} />
+        </button>
+      </div>
+      <p className="text-xs text-ed-mid mt-0.5">
+        Drag the wire to bend it.
+        {wire.points.length > 0 && ' Double-click a white dot to remove that bend.'}
+      </p>
+    </aside>
+  );
+}
 
 export function Inspector(p: {
   onRotate: () => void;
@@ -29,14 +85,16 @@ export function Inspector(p: {
   const hasFiles = part?.type === 'sd-card';
   if (running && !def?.controls.length && !hasFiles) return null;
 
+  if (wire) return <WireBar key={wire.id} wire={wire} onDelete={p.onDelete} />;
+
   return (
     <aside
       data-testid="inspector"
-      className="absolute z-10 right-3 top-3 w-64 max-md:left-3 max-md:right-3 max-md:w-auto max-md:top-auto max-md:bottom-3 max-h-[calc(100%-24px)] max-md:max-h-[45%] overflow-y-auto rounded-2xl border border-ed-line bg-ed-raised shadow-lg p-3.5"
+      className={`${panel} right-3 w-64 max-h-[calc(100%-24px)] max-md:max-h-[45%] overflow-y-auto p-3.5`}
     >
       <div className="flex items-start gap-2">
         <h3 className="flex-1 text-sm font-bold text-ed-hi">
-          {def?.name ?? (wire ? 'Wire' : `${count} things selected`)}
+          {def?.name ?? `${count} things selected`}
         </h3>
         <button
           type="button"
@@ -66,32 +124,9 @@ export function Inspector(p: {
 
       {running && part && hasFiles && <CardFiles id={part.id} />}
 
-      {wire && !running && (
-        <div className="flex flex-wrap gap-1.5 mt-3" role="radiogroup" aria-label="Wire colour">
-          {WIRE_COLOURS.map((c) => (
-            <button
-              key={c}
-              type="button"
-              role="radio"
-              aria-checked={wire.color === c}
-              aria-label={c}
-              onClick={() =>
-                useCircuit.getState().commit({
-                  ...doc,
-                  wires: doc.wires.map((w) => (w.id === wire.id ? { ...w, color: c } : w)),
-                })
-              }
-              className={`w-7 h-7 rounded-full border-2 ${wire.color === c ? 'border-ed-accent ring-2 ring-ed-accent/40' : 'border-ed-line'}`}
-              style={{ background: c }}
-            />
-          ))}
-          <p className="w-full text-xs text-ed-mid">Drag the wire to bend it around parts.</p>
-        </div>
-      )}
-
       {!running && (
         <div className="flex flex-wrap -mx-1 mt-3 pt-2 border-t border-ed-line">
-          {selection.parts.length > 0 && !(part && isBreadboard(part.type)) && (
+          {selection.parts.length > 0 && (
             <button type="button" className={action} onClick={p.onRotate}>
               <RotateCw size={14} /> Rotate
             </button>

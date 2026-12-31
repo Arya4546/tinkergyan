@@ -19,7 +19,16 @@ import { TriangleAlert } from 'lucide-react';
 import { bounds, connect, holeAt, pinPosition, toLocal, toWorld } from '../netlist';
 import { isBreadboard, partDef, pinLabel } from '../parts/catalog';
 import { probe, probeVolts, useSession, watchVolts } from '../session';
-import { addWire, extent, move, snapToHoles, useCircuit, withPlugged } from '../store';
+import {
+  addWire,
+  extent,
+  isFlatCorner,
+  move,
+  snapToHoles,
+  tidyCorner,
+  useCircuit,
+  withPlugged,
+} from '../store';
 import type { CircuitDoc, CircuitWire, PinRef } from '../types';
 import { PartView } from './PartView';
 
@@ -97,11 +106,41 @@ const same = (a: PinRef | null, b: PinRef | null) => a?.part === b?.part && a?.p
 
 function wirePath(a: Point, b: Point, points: [number, number][]) {
   if (points.length > 0) {
-    return `M${a.x} ${a.y}${points.map(([x, y]) => `L${x} ${y}`).join('')}L${b.x} ${b.y}`;
+    // Bends are rounded, like wire and unlike a folded strip.
+    let d = `M${a.x} ${a.y}`;
+    points.forEach(([x, y], i) => {
+      const [px, py] = points[i - 1] ?? [a.x, a.y];
+      const [nx, ny] = points[i + 1] ?? [b.x, b.y];
+      const [before, after] = [Math.hypot(px - x, py - y), Math.hypot(nx - x, ny - y)];
+      const r = Math.min(9, before / 2, after / 2);
+      if (r < 1) d += `L${x} ${y}`;
+      else {
+        d += `L${x + ((px - x) / before) * r} ${y + ((py - y) / before) * r}`;
+        d += `Q${x} ${y} ${x + ((nx - x) / after) * r} ${y + ((ny - y) / after) * r}`;
+      }
+    });
+    return `${d}L${b.x} ${b.y}`;
   }
   // Hangs a little, like a real jumper wire.
   const sag = Math.min(36, Math.hypot(b.x - a.x, b.y - a.y) * 0.16);
   return `M${a.x} ${a.y}Q${(a.x + b.x) / 2} ${(a.y + b.y) / 2 + sag} ${b.x} ${b.y}`;
+}
+
+/** A wire as a list of points: its two ends with the bends between them. */
+function lineOf(doc: CircuitDoc, id: string): Point[] | null {
+  const w = doc.wires.find((q) => q.id === id);
+  const [a, b] = [w && pinPosition(doc, w.from), w && pinPosition(doc, w.to)];
+  return w && a && b ? [a, ...w.points.map(([x, y]) => ({ x, y })), b] : null;
+}
+
+/** The bend of a wire nearest to a point, if one is within reach. */
+function cornerNear(wire: CircuitWire | undefined, at: Point, reach: number): number | null {
+  let best: { i: number; d: number } | null = null;
+  wire?.points.forEach(([x, y], i) => {
+    const d = Math.hypot(x - at.x, y - at.y);
+    if (d <= reach && (!best || d < best.d)) best = { i, d };
+  });
+  return (best as { i: number } | null)?.i ?? null;
 }
 
 /** Where along the wire a new corner belongs. */
@@ -129,6 +168,7 @@ type Gesture =
       before: CircuitDoc;
       at: Point;
       from: Point;
+      moved: boolean;
     }
   | { kind: 'pinch'; view: View; mid: Point; gap: number };
 
@@ -155,6 +195,9 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas({ onAdd, o
   const [marquee, setMarquee] = useState<{ a: Point; b: Point } | null>(null);
   const gesture = useRef<Gesture | null>(null);
   const pointers = useRef(new Map<number, Point>());
+  const lastCorner = useRef({ wire: '', index: -1, time: 0 });
+  /** The settings panel steps aside while something is dragged. */
+  const dragging = (on: boolean) => box.current?.toggleAttribute('data-dragging', on);
 
   const local = useCallback((e: { clientX: number; clientY: number }): Point => {
     const r = box.current!.getBoundingClientRect();
@@ -283,6 +326,31 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas({ onAdd, o
     return { part: part.id, pin, small: width < 44 };
   };
 
+  /**
+   * The wire that was pressed. Wires lie across breadboards, where there is a
+   * hole under every point: a press right on a wire means the wire, not a hole
+   * it covers. Its own ends and the pins of parts still start a new wire.
+   */
+  const wireOn = (e: ReactPointerEvent, at: Point, pin: PinRef | null) => {
+    if (locked || draft) return null;
+    const near = clamp((e.pointerType === 'touch' ? 16 : 11) / view.k, 4, 20);
+    const isEnd = (w: CircuitWire) => same(pin, w.from) || same(pin, w.to);
+    const picked = doc.wires.find((w) => w.id === selection.wires[0]);
+    if (picked && selection.wires.length === 1 && !isEnd(picked)) {
+      const index = cornerNear(picked, at, near);
+      if (index !== null) return { wire: picked.id, index };
+    }
+    const el = e.target as Element;
+    const id = el.closest('[data-wire]')?.getAttribute('data-wire');
+    const wire = doc.wires.find((w) => w.id === id);
+    if (!wire) return null;
+    if (pin) {
+      const onBoard = isBreadboard(doc.parts.find((q) => q.id === pin.part)?.type ?? '');
+      if (!onBoard || isEnd(wire) || !el.hasAttribute('data-line')) return null;
+    }
+    return { wire: wire.id, index: cornerNear(wire, at, near) };
+  };
+
   const hoverPin = (next: PinRef | null, at: Point) => {
     if (!same(next, hover?.ref ?? null)) probe(next);
     setHover(next ? { ref: next, at } : null);
@@ -305,7 +373,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas({ onAdd, o
     if (pointers.current.size === 2) {
       // A second finger: undo what the first one started and zoom instead.
       const g = gesture.current;
-      if (g?.kind === 'move' || g?.kind === 'corner') store.preview(g.before);
+      if (g?.kind === 'move' || g?.kind === 'corner') store.preview(undoDoc.current ?? g.before);
+      dragging(false);
       setMarquee(null);
       if (g?.kind === 'wire') setDraft(null);
       const [a, b] = [...pointers.current.values()] as [Point, Point];
@@ -348,7 +417,9 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas({ onAdd, o
     box.current!.setPointerCapture(e.pointerId);
     // While a wire is being drawn, any pin under the finger may end it.
     const finger = e.pointerType === 'touch' && !draft ? fingerOn(at) : null;
-    const pin = locked ? null : finger ? finger.pin : pinAt(doc, at, reach(e));
+    const pressed = locked ? null : finger ? finger.pin : pinAt(doc, at, reach(e));
+    const grab = wireOn(e, at, pressed);
+    const pin = grab ? null : pressed;
 
     if (draft) {
       if (pin && !same(pin, draft.from)) finishWire(pin);
@@ -364,17 +435,27 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas({ onAdd, o
       return;
     }
 
-    const corner = (e.target as Element).closest('[data-corner]');
-    const wire = (e.target as Element).closest('[data-wire]')?.getAttribute('data-wire');
-    if (wire && !locked && !finger?.small) {
+    if (grab && !finger?.small) {
+      const { wire, index } = grab;
+      const last = lastCorner.current;
+      const twice = last.wire === wire && last.index === index && e.timeStamp - last.time < 400;
+      lastCorner.current = { wire, index: twice ? -1 : (index ?? -1), time: e.timeStamp };
       store.select({ wires: [wire] });
+      if (twice && index !== null) {
+        store.commit(
+          editWire(doc, wire, (w) => ({ ...w, points: w.points.filter((_, i) => i !== index) })),
+        );
+        gesture.current = null;
+        return;
+      }
       gesture.current = {
         kind: 'corner',
         wire,
-        index: corner ? Number(corner.getAttribute('data-corner')) : null,
+        index,
         before: doc,
         at: p,
         from: at,
+        moved: false,
       };
       return;
     }
@@ -418,8 +499,10 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas({ onAdd, o
     const store = useCircuit.getState();
 
     if (draft) setDraft((d) => d && { ...d, at });
-    if (!g || g.kind === 'wire') hoverPin(pinAt(doc, at, reach(e)), p);
-    else if (hover) hoverPin(null, p);
+    if (!g || g.kind === 'wire') {
+      const pin = pinAt(doc, at, reach(e));
+      hoverPin(!g && wireOn(e, at, pin) ? null : pin, p);
+    } else if (hover) hoverPin(null, p);
     if (!g) return;
 
     switch (g.kind) {
@@ -443,6 +526,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas({ onAdd, o
       case 'move': {
         if (!g.moved && Math.hypot(p.x - g.at.x, p.y - g.at.y) < 4) return;
         g.moved = true;
+        dragging(true);
         let [dx, dy] = [Math.round(at.x - g.from.x), Math.round(at.y - g.from.y)];
         if (g.ids.length === 1) {
           const part = g.before.parts.find((q) => q.id === g.ids[0]);
@@ -455,12 +539,15 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas({ onAdd, o
         return;
       }
       case 'corner': {
+        if (!g.moved && Math.hypot(p.x - g.at.x, p.y - g.at.y) < 5) return;
+        g.moved = true;
+        lastCorner.current.index = -1;
+        dragging(true);
+        const line = lineOf(g.before, g.wire);
+        if (!line) return;
         if (g.index === null) {
-          if (Math.hypot(p.x - g.at.x, p.y - g.at.y) < 5) return;
-          const w = g.before.wires.find((q) => q.id === g.wire);
-          const [a, b] = [w && pinPosition(g.before, w.from), w && pinPosition(g.before, w.to)];
-          if (!w || !a || !b) return;
-          g.index = cornerIndex([a, ...w.points.map(([x, y]) => ({ x, y })), b], g.from);
+          g.index = cornerIndex(line, g.from);
+          line.splice(g.index + 1, 0, g.from);
           g.before = editWire(g.before, g.wire, (q) => ({
             ...q,
             points: [
@@ -471,12 +558,15 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas({ onAdd, o
           }));
         }
         const i = g.index;
+        const spot = tidyCorner(
+          [Math.round(at.x), Math.round(at.y)],
+          [line[i], line[i + 2]].filter((q) => q !== undefined),
+          6 / view.k,
+        );
         store.preview(
           editWire(g.before, g.wire, (w) => ({
             ...w,
-            points: w.points.map((q, n) =>
-              n === i ? ([Math.round(at.x), Math.round(at.y)] as [number, number]) : q,
-            ),
+            points: w.points.map((q, n) => (n === i ? spot : q)),
           })),
         );
         return;
@@ -492,6 +582,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas({ onAdd, o
 
   const onPointerUp = (e: ReactPointerEvent) => {
     pointers.current.delete(e.pointerId);
+    dragging(false);
     const g = gesture.current;
     const store = useCircuit.getState();
     const p = local(e);
@@ -512,8 +603,22 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas({ onAdd, o
     } else if (g.kind === 'move' && !e.shiftKey) {
       const id = (e.pointerType === 'touch' && fingerOn(at)?.part) || partAt(doc, at);
       if (id) store.select({ parts: [id] });
-    } else if (g.kind === 'corner' && undoDoc.current) {
-      store.settle(undoDoc.current);
+    } else if (g.kind === 'corner' && g.moved && undoDoc.current) {
+      // A bend dropped back on the line is no longer a bend.
+      const line = lineOf(store.doc, g.wire);
+      if (line && g.index !== null && isFlatCorner(line, g.index, 4 / view.k)) {
+        store.preview(
+          editWire(store.doc, g.wire, (w) => ({
+            ...w,
+            points: w.points.filter((_, i) => i !== g.index),
+          })),
+        );
+      }
+      const points = (d: CircuitDoc) =>
+        JSON.stringify(d.wires.find((w) => w.id === g.wire)?.points);
+      if (points(useCircuit.getState().doc) === points(undoDoc.current)) {
+        store.preview(undoDoc.current);
+      } else store.settle(undoDoc.current);
     } else if (g.kind === 'pan' && g.clear && !g.moved) {
       if (locked) onLocked();
       store.select({});
@@ -535,6 +640,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas({ onAdd, o
 
   const onPointerCancel = (e: ReactPointerEvent) => {
     pointers.current.delete(e.pointerId);
+    dragging(false);
     const g = gesture.current;
     if ((g?.kind === 'move' || g?.kind === 'corner') && undoDoc.current) {
       useCircuit.getState().preview(undoDoc.current);
@@ -584,7 +690,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas({ onAdd, o
     <div
       ref={box}
       data-testid="circuit-canvas"
-      className="absolute inset-0 overflow-hidden bg-ed-well select-none"
+      className="peer absolute inset-0 overflow-hidden bg-ed-well select-none"
       style={{
         touchAction: 'none',
         cursor: draft || (hover && !locked) ? 'crosshair' : undefined,
@@ -632,7 +738,14 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas({ onAdd, o
             const picked = selection.wires.includes(w.id);
             const glow = lit?.wires.has(w.id);
             return (
-              <g key={w.id} data-wire={w.id} style={{ pointerEvents: running ? 'none' : 'stroke' }}>
+              <g
+                key={w.id}
+                data-wire={w.id}
+                style={{
+                  pointerEvents: running ? 'none' : 'stroke',
+                  cursor: draft || locked ? undefined : 'pointer',
+                }}
+              >
                 <path d={d} fill="none" stroke="transparent" strokeWidth={12} />
                 {(picked || glow) && (
                   <path
@@ -646,6 +759,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas({ onAdd, o
                   />
                 )}
                 <path
+                  data-line
                   d={d}
                   fill="none"
                   stroke="#0006"
@@ -654,6 +768,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas({ onAdd, o
                   strokeLinejoin="round"
                 />
                 <path
+                  data-line
                   d={d}
                   fill="none"
                   stroke={w.color}

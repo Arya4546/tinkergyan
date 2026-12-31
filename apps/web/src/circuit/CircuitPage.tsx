@@ -49,6 +49,7 @@ import {
   useSession,
 } from './session';
 import {
+  MAX_PARTS,
   addPart,
   boardOf,
   fqbnOf,
@@ -387,10 +388,13 @@ function Workbench({ project }: { project: Loaded }) {
     const result = paste(s.doc);
     if (!result) return;
     if (result.skipped) {
+      const full = s.doc.parts.length + result.ids.length >= MAX_PARTS;
       addToast({
         type: 'info',
-        title: 'Some parts were not copied',
-        message: 'A circuit can have one Arduino.',
+        title: full ? 'This circuit is full' : 'This circuit already has an Arduino',
+        message: full
+          ? `A circuit can have up to ${MAX_PARTS} parts.`
+          : 'Each circuit can have one. Other parts can be copied.',
       });
     }
     if (result.ids.length === 0) return;

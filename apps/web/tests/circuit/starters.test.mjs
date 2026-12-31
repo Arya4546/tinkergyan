@@ -142,6 +142,59 @@ test('drawing: one Arduino, delete takes wires along, copy, rotate, plugged part
   assert.equal(store.addWire(d, d.wires[0].to, d.wires[0].from, []), null, 'no double wires');
 });
 
+test('a breadboard turns with everything plugged into it', () => {
+  for (const { id, doc } of Object.values(byId)) {
+    const board = doc.parts.find((p) => p.type.startsWith('breadboard'));
+    if (!board) continue;
+    const plugs = (d) =>
+      d.parts.map((p) => [
+        p.id,
+        [...netlist.pluggedInto(d, p)].map(([pin, h]) => [pin, h.board.id, h.hole]),
+      ]);
+    const group = store.withPlugged(doc, [board.id]);
+    const wire = doc.wires.find((w) => group.includes(w.from.part) && group.includes(w.to.part));
+    let d = doc;
+    if (wire) {
+      const bent = doc.wires.map((w) => (w === wire ? { ...w, points: [[board.x, board.y]] } : w));
+      d = { ...doc, wires: bent };
+    }
+    let turned = d;
+    for (const angle of [90, 180, 270, 0]) {
+      turned = store.rotate(turned, [board.id]);
+      assert.equal(turned.parts.find((p) => p.id === board.id).rotation, angle, id);
+      assert.deepEqual(plugs(turned), plugs(doc), `${id} at ${angle}`);
+      const again = store.readDoc(JSON.parse(JSON.stringify(turned)));
+      assert.deepEqual(plugs(again), plugs(doc), `${id} saved at ${angle}`);
+    }
+    for (const p of turned.parts) {
+      const before = d.parts.find((q) => q.id === p.id);
+      assert.ok(Math.hypot(p.x - before.x, p.y - before.y) < 1e-6, `${id} ${p.id} came back`);
+    }
+    if (wire) {
+      const [[x, y]] = turned.wires.find((w) => w.id === wire.id).points;
+      assert.ok(Math.hypot(x - board.x, y - board.y) < 1e-6, 'bends turn too');
+    }
+  }
+});
+
+test('bends line up with their neighbours and flat ones are dropped', () => {
+  const ends = [
+    { x: 0, y: 0 },
+    { x: 100, y: 80 },
+  ];
+  assert.deepEqual(store.tidyCorner([4, 77], ends, 6), [0, 80]);
+  assert.deepEqual(store.tidyCorner([40, 40], ends, 6), [40, 40]);
+  const line = [
+    { x: 0, y: 0 },
+    { x: 50, y: 1 },
+    { x: 100, y: 0 },
+    { x: 100, y: 90 },
+  ];
+  assert.ok(store.isFlatCorner(line, 0, 4));
+  assert.ok(!store.isFlatCorner(line, 1, 4));
+  assert.ok(!store.isFlatCorner(line.slice(0, 3), 0, 4), 'the only bend keeps the wire straight');
+});
+
 test('undo and redo', () => {
   const s = () => store.useCircuit.getState();
   s().load(byId.blink.doc);
